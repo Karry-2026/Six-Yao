@@ -54,7 +54,7 @@ function buildBoard(): SVGGElement[] {
   const rows: SVGGElement[] = []
   for (let j = 0; j < 6; j++) {
     const g = document.createElementNS('http://www.w3.org/2000/svg', 'g')
-    g.setAttribute('transform', `translate(0, ${13 + j * 21})`)
+    g.setAttribute('transform', `translate(0, ${11 + j * 21.5})`)
     root.appendChild(g)
     rows.push(g)
   }
@@ -74,8 +74,8 @@ function revealLine(index: number, yang: boolean, moving: boolean): void {
     rect.setAttribute('x', String(x))
     rect.setAttribute('y', '0')
     rect.setAttribute('width', String(width))
-    rect.setAttribute('height', '9')
-    rect.setAttribute('rx', '1.5')
+    rect.setAttribute('height', '10.5')
+    rect.setAttribute('rx', '1.2')
     rect.classList.add('bar')
     if (moving) rect.classList.add('moving')
     row.appendChild(rect)

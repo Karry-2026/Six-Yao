@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const data = JSON.parse(readFileSync(join(here, '..', 'src', 'data', 'hexagrams.json'), 'utf8'))
+const guides = JSON.parse(readFileSync(join(here, '..', 'src', 'data', 'hexagram-guides.json'), 'utf8'))
 
 let failures = 0
 const check = (condition, message) => {
@@ -16,6 +17,19 @@ const check = (condition, message) => {
 check(data.length === 64, `卦数应为 64，实际 ${data.length}`)
 check(new Set(data.map((h) => h.lines.join(''))).size === 64, '六爻组合应两两不重复')
 check(new Set(data.map((h) => h.number)).size === 64, '卦序应唯一')
+
+check(guides.length === 64, `多维解卦条目应为 64，实际 ${guides.length}`)
+check(new Set(guides.map((g) => g.number)).size === 64, '多维解卦卦序应唯一')
+for (const g of guides) {
+  for (const field of ['career', 'job', 'love', 'wealth', 'advice']) {
+    const txt = String(g[field] ?? '').trim()
+    check(txt.length >= 12, `第 ${g.number} 卦缺少有效 ${field} 解读`)
+    check(!/(不是|而是|但是|——)/.test(txt), `第 ${g.number} 卦 ${field} 含禁用句式`)
+  }
+}
+check(new Set(guides.map((g) => g.career)).size === 64, '64 卦事业解读应各不相同')
+check(new Set(guides.map((g) => g.love)).size === 64, '64 卦感情解读应各不相同')
+check(new Set(guides.map((g) => g.advice)).size === 64, '64 卦建议解读应各不相同')
 
 const byKey = new Map(data.map((h) => [h.lines.join(''), h]))
 const lookup = (lines) => byKey.get(lines.join(''))

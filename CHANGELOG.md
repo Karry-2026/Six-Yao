@@ -2,6 +2,19 @@
 
 本项目的版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，条目格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [3.1.0] - 2026-11-29
+
+### Added
+
+- 旧地址跳转页：新增 `public/iching.html`，访问旧版 `iching.html` 时自动跳转至新版主页并保留查询参数与锚点
+- 六十四卦多维解卦：新增 `src/data/hexagram-guides.json`，在结果卡与卦库详情中按「事业、求职、感情、财运、建议」五个维度展开解读，随问事类别高亮对应维度，并在存在变卦时显示变卦走势
+
+### Changed
+
+- 高对比度卦纸与结果卡：提高宣纸签亮度（`#fbf8f0`），将静态爻线调为纯黑（`#000000`）、动爻调为朱砂（`#c21f14`），加粗爻条高度并同步提亮结果卡纸底
+- 五声大调背景音乐：将 `src/lib/music.ts` 默认基准调升至 C4（261.63 Hz）纯正五声大调宫调式，改用起承转合动机编曲与低通润色，消除原本偏小调的听感
+- 数据校验：在 `scripts/verify-hexagrams.mjs` 纳入 64 卦多维解卦完整性与去模板检查
+
 ## [3.0.0] - 2026-11-29
 
 ### Added
@@ -75,6 +88,7 @@
 
 - 初版单文件六爻起卦网页（2026-05-24 上传，10 月整理为首个正式版本标签）
 
+[3.1.0]: https://github.com/Karry-2026/Six-Yao/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/Karry-2026/Six-Yao/compare/v2.5.0...v3.0.0
 [2.5.0]: https://github.com/Karry-2026/Six-Yao/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/Karry-2026/Six-Yao/compare/v2.3.1...v2.4.0

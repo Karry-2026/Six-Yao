@@ -62,6 +62,11 @@ def main() -> int:
             page.wait_for_selector("body.scene-live", timeout=10000)
             assert_no_overflow(page, "desktop-idle")
 
+            # 旧地址 iching.html 重定向到新版主页
+            page.goto(BASE + "iching.html?theme=clear", wait_until="networkidle")
+            page.wait_for_selector("body.scene-live", timeout=10000)
+            assert page.url.startswith(BASE) and "iching.html" not in page.url, f"旧地址未跳转: {page.url}"
+
             for i in range(6):
                 page.wait_for_selector("#ritualBtn:not([disabled])", timeout=5000)
                 page.click("#ritualBtn")
@@ -76,10 +81,15 @@ def main() -> int:
             assert page.locator("#boardRows g").count() == 6
             assert page.locator("#resultInstall tbody tr").count() == 6
             assert "月建" in page.locator("#resultCalendar").inner_text()
+            assert page.locator("#resultDimensions .dim-item").count() == 5
+            dim_text = page.locator("#resultDimensions").inner_text()
+            for kw in ["事业", "求职", "感情", "财运", "建议"]:
+                assert kw in dim_text, f"多维解卦缺少 {kw}"
 
-            # 切换问事类别（求财 / 婚姻男女）
+            # 切换问事类别（求财 / 婚姻男女）并校验多维高亮联动
             page.select_option("#topicSelect", "求财")
             assert "占求财" in page.locator("#resultAnalysisSummary").inner_text()
+            assert "财运" in page.locator("#resultDimensions .dim-item.is-focus").inner_text()
 
             page.select_option("#topicSelect", "婚姻")
             page.wait_for_selector("#genderToggle:not([hidden])")
@@ -87,6 +97,7 @@ def main() -> int:
             page.click("#genderToggle")
             female_text = page.locator("#resultAnalysisSummary").inner_text()
             assert "妻财" in male_text and "官鬼" in female_text, "婚姻男女占切换用神失败"
+            assert "感情" in page.locator("#resultDimensions .dim-item.is-focus").inner_text()
 
             # 2. 历史记录重装防漂移（构造跨日时间戳 2024-01-01 甲子日）
             page.evaluate(
@@ -116,6 +127,8 @@ def main() -> int:
             page.wait_for_selector("#result.open")
             assert page.locator("#resultName").inner_text() == "泽水困"
             assert "本卦 泽水困 · 互卦 风火家人 · 变卦 水泽节" in page.locator("#resultHexes").inner_text()
+            static_bar_fill = page.evaluate("() => getComputedStyle(document.querySelector('#boardRows rect.bar:not(.moving)')).fill")
+            assert static_bar_fill == "rgb(0, 0, 0)", f"静爻颜色非纯黑: {static_bar_fill}"
 
             # 4. 四时主题切换与会话保持
             labels = []

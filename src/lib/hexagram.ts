@@ -1,4 +1,5 @@
 import hexagrams from '../data/hexagrams.json'
+import hexagramGuides from '../data/hexagram-guides.json'
 import { type InstalledHexagram, type InstalledHexagramBase, install, installLines } from './domain/install.ts'
 
 export type Yao = 6 | 7 | 8 | 9
@@ -13,6 +14,15 @@ export interface Hexagram {
   interpretation: string
   fortune: string
   fortuneLevel: number
+}
+
+export interface HexagramGuide {
+  number: number
+  career: string
+  job: string
+  love: string
+  wealth: string
+  advice: string
 }
 
 export interface Reading {
@@ -49,9 +59,20 @@ for (const item of hexagrams as Hexagram[]) {
   byKey.set(item.lines.join(''), item)
 }
 
+const guideByNumber = new Map<number, HexagramGuide>()
+for (const guide of hexagramGuides as HexagramGuide[]) {
+  guideByNumber.set(guide.number, guide)
+}
+
 export function lookup(lines: number[]): Hexagram {
   const hit = byKey.get(lines.join(''))
   if (!hit) throw new Error(`未知卦象: ${lines.join('')}`)
+  return hit
+}
+
+export function lookupGuide(number: number): HexagramGuide {
+  const hit = guideByNumber.get(number)
+  if (!hit) throw new Error(`未知卦序号: ${number}`)
   return hit
 }
 

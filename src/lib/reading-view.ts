@@ -1,4 +1,4 @@
-import { isFullInstall, type Hexagram, type Reading } from './hexagram'
+import { isFullInstall, lookupGuide, type Hexagram, type HexagramGuide, type Reading } from './hexagram'
 import { install, installLines, type InstalledHexagramBase } from './domain/install'
 import {
   beijingDateParts,
@@ -153,6 +153,56 @@ function renderGlyph(lines: number[], moving: number[] = []): void {
   glyphEl.replaceChildren(...rows)
 }
 
+const DIMENSION_FIELDS: { key: keyof Omit<HexagramGuide, 'number'>; label: string }[] = [
+  { key: 'career', label: '事业' },
+  { key: 'job', label: '求职' },
+  { key: 'love', label: '感情' },
+  { key: 'wealth', label: '财运' },
+  { key: 'advice', label: '建议' },
+]
+
+function focusKeysForTopic(topic: Topic | null): Set<keyof Omit<HexagramGuide, 'number'>> {
+  if (!topic) return new Set()
+  if (topic === '事业功名') return new Set(['career', 'job'])
+  if (topic === '考试文书') return new Set(['job', 'career'])
+  if (topic === '婚姻') return new Set(['love'])
+  if (topic === '求财') return new Set(['wealth'])
+  return new Set(['advice'])
+}
+
+function renderDimensions(
+  hex: Hexagram,
+  topic: Topic | null,
+  changedHex: Hexagram | null = null,
+): void {
+  const host = document.getElementById('resultDimensions')
+  const changedEl = document.getElementById('resultChangedAdvice')
+  if (!host) return
+  const guide = lookupGuide(hex.number)
+  const focus = focusKeysForTopic(topic)
+  const nodes: HTMLDivElement[] = []
+  for (const field of DIMENSION_FIELDS) {
+    const row = document.createElement('div')
+    row.className = 'dim-item' + (focus.has(field.key) ? ' is-focus' : '')
+    const label = document.createElement('span')
+    label.className = 'dim-label'
+    label.textContent = field.label
+    const text = document.createElement('span')
+    text.textContent = guide[field.key]
+    row.append(label, text)
+    nodes.push(row)
+  }
+  host.replaceChildren(...nodes)
+  if (changedEl) {
+    if (changedHex) {
+      const changedGuide = lookupGuide(changedHex.number)
+      changedEl.textContent = `变卦 ${changedHex.name} 走势：${changedGuide.advice}`
+    } else {
+      changedEl.textContent = ''
+    }
+  }
+}
+
 function setText(id: string, text: string): void {
   const el = document.getElementById(id)
   if (el) el.textContent = text
@@ -179,6 +229,7 @@ function renderAnalysisSection(): void {
     setText('resultAnalysisMeta', '')
     setText('resultAnalysisSummary', '')
     renderInstallTable(installed, reading.moving, null)
+    renderDimensions(reading.primaryHex, null, reading.changedHex)
     return
   }
 
@@ -194,6 +245,7 @@ function renderAnalysisSection(): void {
 
   const yongshenIdx = analysis.yongshen ? analysis.yongshen.yaoIndex : null
   renderInstallTable(installed, reading.moving, yongshenIdx)
+  renderDimensions(reading.primaryHex, selectedTopic, reading.changedHex)
 
   if (analysis.yongshen && analysis.wangshui) {
     setText(
@@ -401,6 +453,7 @@ export function showHexDetail(hex: Hexagram): void {
   if (analysisBox) analysisBox.hidden = true
 
   renderInstallTable(installLines(hex.lines), [], null)
+  renderDimensions(hex, null, null)
   renderGlyph(hex.lines)
   document.body.classList.add('card-open')
   document.getElementById('result')?.classList.add('open')

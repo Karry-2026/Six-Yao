@@ -2,61 +2,60 @@
 
 本项目的版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，条目格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
-## [Unreleased]
+## [3.0.0] - 2026-11-29
 
 ### Added
 
-- 真六爻装卦：纳甲/世应/六亲/六兽/旬空与用神旺衰简断，纯函数实装于 `src/lib/domain/`，装卦全表由脚本生成并纳入 `npm run verify` 校验（[ADR-0002](docs/adr/0002-full-najia-domain.md)）
-- 五声音律背景音乐：WebAudio Karplus–Strong 拨弦合成五声音阶，律制支持三分损益/十二平均律，默认静音，右上角开关
-- 分享链接：`?hex=` 六位爻值直达卦象结果
-- 结果卡装卦分层：卦象图 → 装卦表（爻位/六亲·干支/六兽/世应/旬空，动爻整行朱砂）→ 断语 → 卦爻辞 → 白话
+- 真六爻装卦体系：在 `src/lib/domain/` 实装京房八宫、纳甲干支、世应、六亲、六兽、旬空与问事用神旺衰简断（[ADR-0002](docs/adr/0002-full-najia-domain.md)）
+- 节气月建推算：在 `src/lib/domain/ganzhi.ts` 新增太阳视黄经算法（`solarLongitudeDeg`、`monthBranchOfDate`）与北京时间解析
+- 手动录入模式：支持逐爻录入 6、7、8、9 并撤销上一爻，同步联动铜钱动画与 SVG 卦纸
+- 问事用神交互：结果卡支持切换 10 类问事与婚姻男女占，即时刷新用神标注与旺衰断语
+- 四时主题切换：右上角新增主题切换按钮，可在晴昼、烟雨、暮夜、雪夜之间即时切换
+- 五声音律背景音乐：WebAudio Karplus-Strong 拨弦合成五声音阶，支持三分损益与十二平均律，默认静音
+- 端到端与随机性验收：新增 `tests/e2e.py` 桌面/移动端 Playwright 验收，新增 100,000 次 CSPRNG 卡方检验，将 `npm test` 与 `npm run verify:e2e` 接入 CI 门禁
+- 全流程工程文档：补充 [开发日志](docs/DEVLOG.md) 与 [项目复盘](docs/RETRO.md)，重写 v3 [PRD](docs/PRD.md) 与 [技术架构](docs/ARCHITECTURE.md)
 
 ### Changed
 
-- 渲染层重写：放弃 three.js 3D 庭院，改为 Canvas2D/SVG 程序化水墨——宣纸、远山、木案、香炉、落款朱印，四时氛围（晴昼/烟雨/暮夜/雪夜）保留（[ADR-0001](docs/adr/0001-replace-3d-with-2d-ink.md)）
-- 起卦流程独立为 `ritual.ts`（DOM/SVG 卦纸），无 Canvas 设备可完整起卦；海报纸面样式随主题明暗联动
-- 工程化：CI 门禁（verify + check + build）、CHANGELOG、CONTRIBUTING、PR/issue 模板（PR #13）
+- 渲染层重构：放弃 Three.js 3D 庭院，改用 Canvas2D 与 SVG 程序化水墨场景，保留四时氛围并升级铜钱 2.5D 重力回弹、翻转厚度边与台面投影（[ADR-0001](docs/adr/0001-replace-3d-with-2d-ink.md)）
+- 随机源修复：将掷币逻辑由 `Math.random()` 替换为 `crypto.getRandomValues`
+- 历史记录修复：按原起卦时间戳的北京时间干支与节气月建重装卦象，消除跨日回看漂移；移除列表渲染中的 `innerHTML` 拼接
+- 分享链接扩展：支持 `?hex=` 配合 `&date=`、`&topic=`、`&male=` 在无痕窗口完整还原
 
 ### Removed
 
-- three.js 依赖与全部 3D 资产（HDRI/PBR 贴图），仓库瘦身约 12MB，构建产物 6.1MB → 0.7MB
-- 开场推进镜头（3D 专属）
-
-### 计划
-
-- v3 剩余：64 卦详情静态页、移动端与键盘 a11y 走查（M3），随后发布 v3.0.0（M4）。进展见 [ROADMAP](docs/ROADMAP.md)。
+- Three.js 依赖与全部 3D 资产（HDRI 与 PBR 贴图），并将 v2 遗留文档归档至 `docs/archive/`
 
 ## [2.5.0] - 2026-10-18
 
 ### Added
 
-- 点选式起卦仪式：逐爻推进、进度指示、可中断重掷
-- 占卜历史存档（localStorage，上限 30 条）
-- 六十四卦卦库面板（检索：卦名 / 拼音 / 序号）
+- 桌面铜钱起卦流程、本卦/互卦/变卦推演、本地占卜记录与 64 卦检索面板
+- 64 卦数据校验脚本（`npm run verify`）与 WebAudio 环境音（风声、起卦钟、成卦磬）
 
 ## [2.4.0] - 2026-10-18
 
 ### Changed
 
-- 笔刷洗墙面、近岸水面与香炉炉烟的视觉迭代
+- 3D 庭院皴擦墙面、近景坡岸、香炉烟与程序化道具升级
 
 ## [2.3.1] - 2026-10-18
 
 ### Changed
 
-- 移除商用字体 Mi Lan Ting 子集，替换为 OFL 授权的思源宋体（Noto Serif SC）子集
+- 替换为开源思源宋体子集字体
 
 ## [2.3.0] - 2026-10-18
 
 ### Added
 
-- 水墨着色器（墙体 / 地面）与月洞门外的青绿山脊借景
+- 水墨庭院氛围与青绿借景调整
 
 ## [2.2.0] - 2026-10-18
 
 ### Changed
 
-- 中文展示字体子集化、香炉细节、卦线对比度调整
+- 中文展示字体子集化、香炉细节与卦线对比度调整
 
 ## [2.1.0] - 2026-10-18
 
@@ -68,17 +67,15 @@
 
 ### Added
 
-- Astro 5 + TypeScript + three.js 全量重写：3D 庭院场景、晴昼/烟雨/暮夜/雪夜四种氛围、掷币起卦流程、本卦/互卦/变卦推演、结果解读卡、WebAudio 环境音、无 WebGL 降级
-- GitHub Actions 自动部署至 GitHub Pages
-- 64 卦数据校验脚本（`npm run verify`）
+- Astro 5 + TypeScript + Three.js 3D 庭院初版上线及 GitHub Actions 部署链路
 
 ## [1.0.0] - 2026-10-17
 
 ### Added
 
-- 初版单文件六爻起卦网页（内容最初于 2026-05-24 上传，10 月整理为仓库首个正式版本）
+- 初版单文件六爻起卦网页（2026-05-24 上传，10 月整理为首个正式版本标签）
 
-[Unreleased]: https://github.com/Karry-2026/Six-Yao/compare/v2.5.0...HEAD
+[3.0.0]: https://github.com/Karry-2026/Six-Yao/compare/v2.5.0...v3.0.0
 [2.5.0]: https://github.com/Karry-2026/Six-Yao/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/Karry-2026/Six-Yao/compare/v2.3.1...v2.4.0
 [2.3.1]: https://github.com/Karry-2026/Six-Yao/compare/v2.3.0...v2.3.1

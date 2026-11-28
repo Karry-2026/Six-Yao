@@ -10,20 +10,20 @@ export interface SceneDims {
 
 /** 构图锚点（占视口比例），CSS 卦纸定位与此对齐 */
 export const ANCHORS = {
-  horizon: 0.42,
-  tableY: 0.74,
+  horizon: 0.36,
+  tableY: 0.61,
   boardX: 0.5,
-  boardY: 0.43,
+  boardY: 0.34,
 } as const
 
-/** 案桌纵向锚点：竖屏（高明显大于宽）时桌落在下三分位，与底部按钮形成前中后景节奏 */
+/** 案桌纵向锚点：竖屏（高明显大于宽）时桌落在画幅中段，为底部控制台与铜钱留出充足呼吸空间 */
 export function tableYFrac({ w, h }: SceneDims): number {
-  return h > w * 1.15 ? 0.72 : ANCHORS.tableY
+  return h > w * 1.15 ? 0.51 : ANCHORS.tableY
 }
 
 /** 地平线锚点：竖屏山整体上移，把中部留给地面与案桌 */
 export function horizonFrac({ w, h }: SceneDims): number {
-  return h > w * 1.15 ? 0.34 : ANCHORS.horizon
+  return h > w * 1.15 ? 0.27 : ANCHORS.horizon
 }
 
 /** 稳定伪随机：同一主题/尺寸下重绘不变 */
@@ -79,23 +79,24 @@ function paintPaper(ctx: CanvasRenderingContext2D, { w, h }: SceneDims, theme: T
   }
 }
 
-/** 远山：三层淡墨，边沿晕染；山脚贴着地平线随画幅走 */
+/** 远山：四层淡墨，边沿晕染与山脚烟岚；山脚贴着地平线随画幅走 */
 function paintMountains(ctx: CanvasRenderingContext2D, { w, h }: SceneDims, theme: ThemeConfig): void {
   const horizon = horizonFrac({ w, h })
   const layers = [
-    { base: horizon - 0.02, amp: 0.1, alpha: 0.28, seed: 31 },
-    { base: horizon - 0.005, amp: 0.075, alpha: 0.42, seed: 77 },
-    { base: horizon + 0.012, amp: 0.05, alpha: 0.58, seed: 123 },
+    { base: horizon - 0.032, amp: 0.125, alpha: 0.18, seed: 19 },
+    { base: horizon - 0.016, amp: 0.095, alpha: 0.3, seed: 31 },
+    { base: horizon - 0.002, amp: 0.07, alpha: 0.44, seed: 77 },
+    { base: horizon + 0.014, amp: 0.045, alpha: 0.6, seed: 123 },
   ]
   for (const layer of layers) {
     const baseY = h * layer.base
     const amp = h * layer.amp
     const rand = mulberry32(theme.isDay ? layer.seed : layer.seed * 3 + 5)
-    const n = 9
+    const n = 10
     const pts: [number, number][] = []
     for (let i = 0; i <= n; i++) {
       const x = (-0.08 + (1.24 * i) / n) * w
-      const y = baseY - amp * (0.25 + 0.75 * rand())
+      const y = baseY - amp * (0.22 + 0.78 * rand())
       pts.push([x, y])
     }
     const path = new Path2D()
@@ -109,14 +110,13 @@ function paintMountains(ctx: CanvasRenderingContext2D, { w, h }: SceneDims, them
     path.lineTo(pts[pts.length - 1][0], baseY)
     path.closePath()
 
-    // 边沿晕染
-    ctx.strokeStyle = withAlpha(theme.inkSoft, layer.alpha * 0.35)
+    ctx.strokeStyle = withAlpha(theme.inkSoft, layer.alpha * 0.28)
     ctx.lineWidth = 10
     ctx.stroke(path)
-    // 山体
-    const g = ctx.createLinearGradient(0, baseY - amp, 0, baseY + h * 0.01)
+    const g = ctx.createLinearGradient(0, baseY - amp, 0, baseY + h * 0.008)
     g.addColorStop(0, withAlpha(theme.inkSoft, layer.alpha))
-    g.addColorStop(1, withAlpha(theme.inkSoft, 0.04))
+    g.addColorStop(0.72, withAlpha(theme.inkSoft, layer.alpha * 0.28))
+    g.addColorStop(1, withAlpha(theme.inkSoft, 0))
     ctx.fillStyle = g
     ctx.fill(path)
   }
@@ -142,107 +142,122 @@ function paintMoon(ctx: CanvasRenderingContext2D, { w, h }: SceneDims): void {
   ctx.fill()
 }
 
-/** 地：纸面暗部渐变与几道皴 */
+/** 地：纸面暗部渐变与几道皴，柔化山脚过渡 */
 function paintGround(ctx: CanvasRenderingContext2D, { w, h }: SceneDims, theme: ThemeConfig): void {
   const y0 = h * horizonFrac({ w, h })
-  const g = ctx.createLinearGradient(0, y0, 0, h)
-  g.addColorStop(0, withAlpha(theme.paperDeep, 0.4))
-  g.addColorStop(0.5, withAlpha(theme.paperDeep, 0.9))
+  const fadeStart = Math.max(0, y0 - h * 0.03)
+  const g = ctx.createLinearGradient(0, fadeStart, 0, h)
+  g.addColorStop(0, withAlpha(theme.paperDeep, 0))
+  g.addColorStop(0.18, withAlpha(theme.paperDeep, 0.42))
+  g.addColorStop(0.6, withAlpha(theme.paperDeep, 0.88))
   g.addColorStop(1, theme.paperDeep)
   ctx.fillStyle = g
-  ctx.fillRect(0, y0, w, h - y0)
+  ctx.fillRect(0, fadeStart, w, h - fadeStart)
 
   const rand = mulberry32(theme.isDay ? 55 : 56)
   ctx.lineWidth = 1
   for (let i = 0; i < 14; i++) {
-    const y = y0 + rand() * (h - y0)
+    const y = y0 + h * 0.03 + rand() * (h - y0 - h * 0.05)
     const x = rand() * w * 0.7
     const len = 60 + rand() * w * 0.3
-    ctx.strokeStyle = withAlpha(theme.ink, 0.028 + rand() * 0.03)
+    ctx.strokeStyle = withAlpha(theme.ink, 0.025 + rand() * 0.028)
     ctx.beginPath()
     ctx.moveTo(x, y)
     ctx.lineTo(x + len, y + (rand() - 0.5) * 4)
     ctx.stroke()
   }
-  // 地平线交接处一道淡墨
-  const edge = ctx.createLinearGradient(0, y0 - 14, 0, y0 + 26)
-  edge.addColorStop(0, 'rgba(0,0,0,0)')
-  edge.addColorStop(0.6, withAlpha(theme.ink, theme.isDay ? 0.07 : 0.16))
-  edge.addColorStop(1, 'rgba(0,0,0,0)')
-  ctx.fillStyle = edge
-  ctx.fillRect(0, y0 - 14, w, 40)
 }
 
-/** 案：正面平视一方木案，墨线勾边；返回值供炉烟定位 */
+/** 案：带俯视台面的木案，供香炉与三枚铜钱落位；返回值供炉烟定位 */
 function paintTable(ctx: CanvasRenderingContext2D, { w, h }: SceneDims, theme: ThemeConfig): { x: number; y: number } {
-  const tw = Math.min(w * 0.54, 660)
-  const th = Math.max(Math.min(h * 0.042, 40), 24)
+  const tw = Math.min(w * 0.58, 680)
+  const th = Math.max(Math.min(h * 0.044, 42), 26)
+  const topDepth = Math.max(Math.round(th * 0.62), 16)
+  const inset = Math.round(tw * 0.04)
   const x0 = (w - tw) / 2
   const y0 = h * tableYFrac({ w, h })
+  const yTop = y0 - topDepth
 
   // 地面接触阴影
-  ctx.fillStyle = withAlpha(theme.ink, 0.1)
+  ctx.fillStyle = withAlpha(theme.ink, 0.12)
   ctx.beginPath()
-  ctx.ellipse(w / 2, y0 + th * 3.4, tw * 0.62, th * 0.7, 0, 0, Math.PI * 2)
+  ctx.ellipse(w / 2, y0 + th * 3.15, tw * 0.6, th * 0.68, 0, 0, Math.PI * 2)
   ctx.fill()
 
-  // 案腿
+  // 案腿（含牙板）
   ctx.fillStyle = theme.woodDark
-  const legW = Math.max(th * 0.3, 8)
-  for (const lx of [x0 + tw * 0.06, x0 + tw * 0.9]) {
-    ctx.fillRect(lx, y0 + th, legW, th * 2.1)
+  const legW = Math.max(th * 0.32, 9)
+  for (const lx of [x0 + tw * 0.07, x0 + tw * 0.93 - legW]) {
+    ctx.fillRect(lx, y0 + th - 1, legW, th * 2.05)
+    ctx.fillStyle = 'rgba(0,0,0,0.18)'
+    ctx.fillRect(lx, y0 + th - 1, legW, 4)
+    ctx.fillStyle = theme.woodDark
   }
+  ctx.fillStyle = withAlpha(theme.woodDark, 0.85)
+  ctx.fillRect(x0 + tw * 0.07, y0 + th, tw * 0.86, Math.max(th * 0.22, 6))
 
-  // 案面
-  const g = ctx.createLinearGradient(0, y0, 0, y0 + th)
-  g.addColorStop(0, theme.wood)
-  g.addColorStop(1, theme.woodDark)
-  ctx.fillStyle = g
-  roundRect(ctx, x0, y0, tw, th, 3)
+  // 俯视案台面（梯形透视，受光面稍亮）
+  const topGrad = ctx.createLinearGradient(0, yTop, 0, y0)
+  topGrad.addColorStop(0, theme.woodDark)
+  topGrad.addColorStop(0.25, theme.wood)
+  topGrad.addColorStop(1, theme.wood)
+  ctx.fillStyle = topGrad
+  ctx.beginPath()
+  ctx.moveTo(x0 + inset, yTop)
+  ctx.lineTo(x0 + tw - inset, yTop)
+  ctx.lineTo(x0 + tw, y0)
+  ctx.lineTo(x0, y0)
+  ctx.closePath()
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(28,20,12,0.45)'
+  ctx.lineWidth = 1.1
+  ctx.stroke()
+
+  // 案面前缘立面
+  const frontGrad = ctx.createLinearGradient(0, y0, 0, y0 + th)
+  frontGrad.addColorStop(0, theme.wood)
+  frontGrad.addColorStop(1, theme.woodDark)
+  ctx.fillStyle = frontGrad
+  roundRect(ctx, x0, y0, tw, th, 2)
   ctx.fill()
 
   // 木纹
   const rand = mulberry32(theme.isDay ? 311 : 312)
   ctx.save()
-  roundRect(ctx, x0, y0, tw, th, 3)
+  roundRect(ctx, x0, y0, tw, th, 2)
   ctx.clip()
   ctx.lineWidth = 0.8
-  for (let i = 0; i < 34; i++) {
+  for (let i = 0; i < 30; i++) {
     const y = y0 + rand() * th
-    ctx.strokeStyle = `rgba(24,16,8,${0.05 + rand() * 0.09})`
+    ctx.strokeStyle = `rgba(24,16,8,${0.05 + rand() * 0.08})`
     ctx.beginPath()
     ctx.moveTo(x0, y)
     for (let x = x0; x <= x0 + tw; x += 26) {
-      ctx.lineTo(x, y + Math.sin(x * 0.02 + i * 2.7) * 1.6)
+      ctx.lineTo(x, y + Math.sin(x * 0.02 + i * 2.7) * 1.4)
     }
     ctx.stroke()
   }
   ctx.restore()
 
-  // 顶缘受光与底缘墨线（描边两主题统一为深墨，夜景不再泛白）
-  ctx.fillStyle = 'rgba(255,244,214,0.14)'
-  ctx.fillRect(x0, y0, tw, 1.5)
-  ctx.strokeStyle = 'rgba(28,20,12,0.6)'
-  ctx.lineWidth = 1.4
-  roundRect(ctx, x0, y0, tw, th, 3)
-  ctx.stroke()
-  ctx.beginPath()
-  ctx.moveTo(x0 + 2, y0 + th)
-  ctx.lineTo(x0 + tw - 2, y0 + th)
+  // 案面棱线受光与外轮廓墨线
+  ctx.fillStyle = 'rgba(255,244,214,0.18)'
+  ctx.fillRect(x0 + 1, y0, tw - 2, 1.5)
+  ctx.strokeStyle = 'rgba(28,20,12,0.62)'
+  ctx.lineWidth = 1.3
+  roundRect(ctx, x0, y0, tw, th, 2)
   ctx.stroke()
 
-  return censerAnchor({ w, h }, tw, th, theme)
+  return censerAnchor({ w, h }, tw)
 }
 
-function censerAnchor({ w, h }: SceneDims, tw: number, th: number, theme: ThemeConfig): { x: number; y: number } {
+function censerAnchor({ w, h }: SceneDims, tw: number): { x: number; y: number } {
   const s = Math.max(h * 0.024, 12)
-  // 三足落定在案面上：足底 = 案面顶
-  return { x: w / 2 - tw * 0.33, y: h * tableYFrac({ w, h }) - s * 0.42 }
+  return { x: w / 2 - tw * 0.34, y: h * tableYFrac({ w, h }) - s * 0.48 }
 }
 
 /** 香炉：三足青铜小炉，坐于案左 */
 function paintCenser(ctx: CanvasRenderingContext2D, dims: SceneDims, theme: ThemeConfig): { x: number; y: number } {
-  const anchor = censerAnchor(dims, Math.min(dims.w * 0.54, 660), Math.max(Math.min(dims.h * 0.042, 40), 24), theme)
+  const anchor = censerAnchor(dims, Math.min(dims.w * 0.58, 680))
   const s = Math.max(dims.h * 0.024, 12) // 比例尺
   const { x, y } = anchor
 
@@ -303,11 +318,12 @@ function paintCenser(ctx: CanvasRenderingContext2D, dims: SceneDims, theme: Them
   return { x: x + s * 0.14, y: y - s }
 }
 
-/** 落款朱印：右下角，永远在 */
+/** 落款朱印：桌面置于右下角，窄屏置于左上角以避开底部控制台 */
 function paintSeal(ctx: CanvasRenderingContext2D, { w, h }: SceneDims, theme: ThemeConfig): void {
+  const isNarrow = w <= 640
   const size = Math.max(Math.min(Math.min(w, h) * 0.05, 44), 30)
-  const x = w - size - Math.max(w * 0.035, 26)
-  const y = h - size - Math.max(h * 0.06, 30)
+  const x = isNarrow ? 16 : w - size - Math.max(w * 0.035, 26)
+  const y = isNarrow ? 14 : h - size - Math.max(h * 0.055, 28)
   ctx.save()
   ctx.translate(x + size / 2, y + size / 2)
   ctx.rotate((2 * Math.PI) / 180)
@@ -343,62 +359,118 @@ export function paintStatic(
   return smokeSource
 }
 
-/** 铜钱精灵：字面（阴）与背面（阳） */
+/** 铜钱精灵：高精仿古铜钱，字面（阴）与背面（阳） */
 export function makeCoinSprites(scale = 2): { front: HTMLCanvasElement; back: HTMLCanvasElement; size: number } {
-  const size = Math.round(52 * scale)
+  const size = Math.round(64 * scale)
   const make = (front: boolean) => {
     const c = document.createElement('canvas')
     c.width = c.height = size
     const ctx = c.getContext('2d')!
-    const r = size * 0.46
+    const r = size * 0.45
     const cx = size / 2
-    // 铜体
-    const g = ctx.createRadialGradient(cx - r * 0.3, cx - r * 0.3, r * 0.2, cx, cx, r)
-    g.addColorStop(0, '#d3b273')
-    g.addColorStop(0.7, '#a98a4e')
-    g.addColorStop(1, '#7c6134')
+
+    // 铜钱底盘：仿古青黄铜径向高光
+    const g = ctx.createRadialGradient(cx - r * 0.28, cx - r * 0.3, r * 0.12, cx, cx, r)
+    g.addColorStop(0, '#e6ca86')
+    g.addColorStop(0.45, '#bf9c55')
+    g.addColorStop(0.85, '#8c6d35')
+    g.addColorStop(1, '#5d4620')
     ctx.fillStyle = g
     ctx.beginPath()
     ctx.arc(cx, cx, r, 0, Math.PI * 2)
     ctx.fill()
-    // 外缘
-    ctx.strokeStyle = '#5f4a26'
-    ctx.lineWidth = size * 0.035
-    ctx.stroke()
-    if (front) {
-      // 内缘细环
-      ctx.strokeStyle = 'rgba(92,69,34,0.55)'
-      ctx.lineWidth = size * 0.012
+
+    // 铜锈斑点（稳定伪随机）
+    const rand = mulberry32(front ? 701 : 709)
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(cx, cx, r * 0.94, 0, Math.PI * 2)
+    ctx.clip()
+    for (let i = 0; i < 48; i++) {
+      const a = rand() * Math.PI * 2
+      const dist = r * (0.25 + rand() * 0.68)
+      const px = cx + Math.cos(a) * dist
+      const py = cx + Math.sin(a) * dist
+      ctx.fillStyle = rand() > 0.45 ? 'rgba(64,84,62,0.16)' : 'rgba(54,38,16,0.18)'
       ctx.beginPath()
-      ctx.arc(cx, cx, r * 0.8, 0, Math.PI * 2)
-      ctx.stroke()
-      // 四字
-      ctx.fillStyle = 'rgba(74,55,26,0.8)'
-      ctx.font = `600 ${Math.round(size * 0.16)}px "Noto Serif SC", "Songti SC", serif`
+      ctx.arc(px, py, size * (0.012 + rand() * 0.025), 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.restore()
+
+    // 凸起外廓（外郭暗边 + 内斜坡受光）
+    ctx.strokeStyle = '#473416'
+    ctx.lineWidth = size * 0.032
+    ctx.beginPath()
+    ctx.arc(cx, cx, r * 0.97, 0, Math.PI * 2)
+    ctx.stroke()
+
+    ctx.strokeStyle = 'rgba(252,232,178,0.42)'
+    ctx.lineWidth = size * 0.018
+    ctx.beginPath()
+    ctx.arc(cx, cx, r * 0.89, Math.PI * 0.85, Math.PI * 1.75)
+    ctx.stroke()
+
+    // 内凹钱肉环
+    ctx.strokeStyle = 'rgba(58,41,16,0.48)'
+    ctx.lineWidth = size * 0.016
+    ctx.beginPath()
+    ctx.arc(cx, cx, r * 0.82, 0, Math.PI * 2)
+    ctx.stroke()
+
+    if (front) {
+      // 字面（阴）：「乾隆通宝」四字直读（上乾、下隆、右通、左宝）
+      ctx.font = `600 ${Math.round(size * 0.165)}px "Noto Serif SC", "Songti SC", serif`
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      const chars = ['乾', '隆', '通', '宝']
-      const off = r * 0.5
-      ctx.fillText(chars[0], cx, cx - off)
-      ctx.fillText(chars[1], cx + off, cx)
-      ctx.fillText(chars[2], cx, cx + off)
-      ctx.fillText(chars[3], cx - off, cx)
+      const chars: [string, number, number][] = [
+        ['乾', cx, cx - r * 0.54],
+        ['隆', cx, cx + r * 0.56],
+        ['通', cx + r * 0.54, cx],
+        ['宝', cx - r * 0.54, cx],
+      ]
+      for (const [ch, tx, ty] of chars) {
+        ctx.fillStyle = 'rgba(248,228,176,0.45)'
+        ctx.fillText(ch, tx - size * 0.008, ty - size * 0.008)
+        ctx.fillStyle = '#3b2b13'
+        ctx.fillText(ch, tx, ty)
+      }
     } else {
-      // 背面：两道铸痕
-      ctx.strokeStyle = 'rgba(74,55,26,0.3)'
-      ctx.lineWidth = size * 0.014
-      for (const dy of [-r * 0.38, r * 0.38]) {
+      // 背面（阳）：左右满文宝泉铸纹 + 上下星月纹
+      ctx.strokeStyle = 'rgba(56,40,16,0.68)'
+      ctx.lineCap = 'round'
+      ctx.lineWidth = size * 0.024
+      for (const side of [-1, 1]) {
+        const mx = cx + side * r * 0.52
         ctx.beginPath()
-        ctx.arc(cx, cx + dy, r * 0.34, Math.PI * 0.15, Math.PI * 0.85)
+        ctx.moveTo(mx, cx - r * 0.24)
+        ctx.quadraticCurveTo(mx + side * r * 0.12, cx - r * 0.05, mx - side * r * 0.04, cx + r * 0.06)
+        ctx.quadraticCurveTo(mx + side * r * 0.1, cx + r * 0.18, mx, cx + r * 0.28)
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.moveTo(mx - r * 0.08, cx - r * 0.12)
+        ctx.lineTo(mx + r * 0.08, cx - r * 0.12)
+        ctx.stroke()
+      }
+      ctx.strokeStyle = 'rgba(248,228,176,0.3)'
+      ctx.lineWidth = size * 0.015
+      for (const dy of [-r * 0.52, r * 0.52]) {
+        ctx.beginPath()
+        ctx.arc(cx, cx + dy * 0.25, r * 0.45, dy < 0 ? Math.PI * 1.2 : Math.PI * 0.2, dy < 0 ? Math.PI * 1.8 : Math.PI * 0.8)
         ctx.stroke()
       }
     }
-    // 方孔
-    const hole = size * 0.16
-    ctx.fillStyle = 'rgba(20,14,6,0.78)'
-    ctx.fillRect(cx - hole / 2, cx - hole / 2, hole, hole)
-    ctx.strokeStyle = '#4a3a1e'
+
+    // 中央方孔（穿郭）
+    const hole = size * 0.165
+    const rim = size * 0.032
+    ctx.strokeStyle = 'rgba(248,228,176,0.38)'
     ctx.lineWidth = size * 0.014
+    ctx.strokeRect(cx - hole / 2 - rim, cx - hole / 2 - rim, hole + rim * 2, hole + rim * 2)
+
+    ctx.clearRect(cx - hole / 2, cx - hole / 2, hole, hole)
+    ctx.strokeStyle = '#3b2a12'
+    ctx.lineWidth = size * 0.022
     ctx.strokeRect(cx - hole / 2, cx - hole / 2, hole, hole)
     return c
   }

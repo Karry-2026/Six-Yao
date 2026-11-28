@@ -1,7 +1,7 @@
 // 2D 水墨氛围渲染：静层成画 + 炉烟/粒子/铜钱三个动态层（ADR-0001）
 // 起卦流程在 ritual.ts，这里只听事件做视觉。
 
-import { THEMES, resolveTheme, type ThemeConfig } from './ink/themes'
+import { THEMES, isThemeId, resolveTheme, type ThemeConfig } from './ink/themes'
 import { paintStatic, makeCoinSprites, tableYFrac } from './ink/paint'
 
 interface Puff {
@@ -48,7 +48,7 @@ export function boot(): void {
   }
 
   try {
-    start(canvas, ctx)
+    start(ctx)
   } catch (error) {
     console.warn('[six-yao] 2D 初始化失败，回退纯 DOM 模式', error)
     document.body.classList.add('no-canvas')
@@ -56,8 +56,8 @@ export function boot(): void {
   }
 }
 
-function start(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D): void {
-  const theme: ThemeConfig = THEMES[resolveTheme()]
+function start(ctx: CanvasRenderingContext2D): void {
+  let theme: ThemeConfig = THEMES[resolveTheme()]
   const tier = qualityTier()
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -73,12 +73,9 @@ function start(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D): void {
 
   const repaint = () => {
     dims = { w: window.innerWidth, h: window.innerHeight }
-    for (const [layer, c] of [
-      [canvas, ctx],
-      [staticLayer, staticCtx],
-    ] as const) {
-      c!.canvas.width = Math.round(dims.w * dpr)
-      c!.canvas.height = Math.round(dims.h * dpr)
+    for (const c of [ctx, staticCtx]) {
+      c.canvas.width = Math.round(dims.w * dpr)
+      c.canvas.height = Math.round(dims.h * dpr)
     }
     staticCtx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -115,10 +112,12 @@ function start(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D): void {
   const coinAnim: CoinAnim = { active: false, start: 0, faces: [false, false, false] }
 
   const coinLayout = () => {
-    const cy = dims.h * tableYFrac(dims) + 4
-    const scale = Math.max(Math.min(dims.w / 900, 1.15), 0.5)
+    // 铜钱平置于木案台面中心偏右处，避开左侧香炉
+    const tableY = dims.h * tableYFrac(dims)
+    const scale = Math.max(Math.min(dims.w / 920, 1.1), 0.54)
     const size = (coinSprites.size / dpr) * scale
-    const gap = size * 1.12
+    const gap = size * 1.15
+    const cy = tableY - size * 0.14
     return { cy, scale, size, gap }
   }
 
@@ -133,26 +132,86 @@ function start(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D): void {
     coinAnim.active = false
     puffs.length = 0
   })
+  window.addEventListener('sy:theme', (event) => {
+    const id = (event as CustomEvent<string>).detail
+    if (!isThemeId(id)) return
+    theme = THEMES[id]
+    puffs.length = 0
+    repaint()
+    initParticles()
+  })
 
   // ---------- 主循环 ----------
   const clock = new MiniClock()
-  let raf = 0
   let paused = document.hidden
+
+  const coinAltitude = (u: number, scale: number): number => {
+    if (u >= 0.94) return 0
+    if (u < 0.52) {
+      const k = u / 0.52
+      return 150 * scale * (1 - k * k)
+    }
+    if (u < 0.78) {
+      const k = (u - 0.52) / 0.26
+      return 34 * scale * 4 * k * (1 - k)
+    }
+    const k = (u - 0.78) / 0.16
+    return 9 * scale * 4 * k * (1 - k)
+  }
 
   const drawCoin = (now: number) => {
     const { cy, scale, size, gap } = coinLayout()
-    const cx = dims.w / 2 - gap
-    const p = coinAnim.active ? Math.min((now - coinAnim.start) / 760, 1) : 1
+    const baseCx = dims.w / 2 - gap + size * 0.18
+    const totalMs = reduceMotion ? 160 : 820
+    const restingTilt = [-0.14, 0.05, 0.12]
+
     for (let i = 0; i < 3; i++) {
-      const sprite = coinAnim.faces[i] ? coinSprites.back : coinSprites.front
-      const drop = coinAnim.active ? (1 - Math.pow(1 - p, 3)) : 1
-      const flip = coinAnim.active && p < 1 ? Math.abs(Math.cos(p * Math.PI * 5 + i)) : 1
-      const x = cx + i * gap - size / 2
-      const y = cy - size - (1 - drop) * 130 * scale
+      const elapsed = coinAnim.active ? Math.max(0, now - coinAnim.start - i * (reduceMotion ? 0 : 55)) : totalMs
+      const u = coinAnim.active ? Math.min(elapsed / (totalMs - i * 40), 1) : 1
+      const alt = coinAnim.active && !reduceMotion ? coinAltitude(u, scale) : 0
+      const spinPhase = coinAnim.active && !reduceMotion && u < 0.94
+        ? (1 - u / 0.94) * Math.PI * (6 + i * 2)
+        : 0
+      const cosTilt = Math.cos(spinPhase)
+      const showTarget = cosTilt >= 0
+      const targetBack = Boolean(coinAnim.faces[i])
+      const isBack = showTarget ? targetBack : !targetBack
+      const sprite = isBack ? coinSprites.back : coinSprites.front
+
+      // 落地俯视透视压扁（桌面视角约 0.76 纵横比）
+      const foreshorten = 0.76
+      const scaleY = Math.max(Math.abs(cosTilt) * foreshorten, 0.14)
+      const x = baseCx + i * gap
+      const y = cy - alt
+      const shadowScale = Math.max(0.45, 1 - alt / (220 * scale))
+
+      // 台面椭圆投影
       ctx.save()
-      ctx.globalAlpha = 0.24 + 0.76 * drop
-      ctx.translate(x + size / 2, y + size / 2)
-      ctx.scale(1, Math.max(flip, 0.12))
+      ctx.fillStyle = `rgba(18,12,6,${(0.32 * shadowScale).toFixed(3)})`
+      ctx.beginPath()
+      ctx.ellipse(x + 2, cy + size * 0.22, size * 0.44 * shadowScale, size * 0.16 * shadowScale, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.restore()
+
+      // 铜钱本体与侧面厚度
+      ctx.save()
+      ctx.translate(x, y)
+      const planarRot = coinAnim.active && !reduceMotion && u < 0.94
+        ? restingTilt[i] + (1 - u / 0.94) * (i - 1) * 0.65
+        : restingTilt[i]
+      ctx.rotate(planarRot)
+
+      // 翻转至接近水平面时绘制铜钱厚度边
+      const absCos = Math.abs(cosTilt)
+      if (absCos < 0.42) {
+        const edgeH = (1 - absCos / 0.42) * size * 0.095
+        ctx.fillStyle = '#6f5425'
+        ctx.beginPath()
+        ctx.ellipse(0, edgeH * 0.6, size * 0.45, (size * scaleY) / 2, 0, 0, Math.PI)
+        ctx.fill()
+      }
+
+      ctx.scale(1, scaleY)
       ctx.drawImage(sprite, -size / 2, -size / 2, size, size)
       ctx.restore()
     }
@@ -239,7 +298,7 @@ function start(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D): void {
   }
 
   function frame() {
-    raf = requestAnimationFrame(frame)
+    requestAnimationFrame(frame)
     if (paused) return
     const t = clock.getElapsedTime()
     const now = performance.now()

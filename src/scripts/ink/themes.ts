@@ -105,13 +105,36 @@ export const THEMES: Record<ThemeId, ThemeConfig> = {
   },
 }
 
+export const THEME_ORDER: readonly ThemeId[] = ['clear', 'rain', 'dusk', 'snow']
+
+export function isThemeId(value: string | null): value is ThemeId {
+  return value === 'clear' || value === 'rain' || value === 'dusk' || value === 'snow'
+}
+
+export function applyThemeDom(id: ThemeId): void {
+  const cfg = THEMES[id]
+  const root = document.documentElement
+  root.classList.toggle('theme-dark', !cfg.isDay)
+  root.classList.toggle('theme-light', cfg.isDay)
+  const meta = document.querySelector('meta[name="theme-color"]')
+  if (meta) meta.setAttribute('content', cfg.paper)
+}
+
+export function saveTheme(id: ThemeId): void {
+  try {
+    sessionStorage.setItem('sy-theme', id)
+  } catch {
+    /* 隐私模式下不可用 */
+  }
+}
+
 export function resolveTheme(): ThemeId {
   const fromUrl = new URLSearchParams(location.search).get('theme')
-  if (fromUrl === 'clear' || fromUrl === 'rain' || fromUrl === 'dusk' || fromUrl === 'snow') return fromUrl
+  if (isThemeId(fromUrl)) return fromUrl
 
   try {
     const stored = sessionStorage.getItem('sy-theme')
-    if (stored === 'clear' || stored === 'rain' || stored === 'dusk' || stored === 'snow') return stored
+    if (isThemeId(stored)) return stored
   } catch {
     /* 隐私模式下不可用 */
   }
@@ -131,11 +154,6 @@ export function resolveTheme(): ThemeId {
 
   const daylight = hour >= 6 && hour < 18
   const theme: ThemeId = daylight ? (Math.random() < 0.5 ? 'clear' : 'rain') : Math.random() < 0.5 ? 'dusk' : 'snow'
-
-  try {
-    sessionStorage.setItem('sy-theme', theme)
-  } catch {
-    /* ignore */
-  }
+  saveTheme(theme)
   return theme
 }

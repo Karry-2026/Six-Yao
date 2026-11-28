@@ -1,48 +1,86 @@
 import { isFullInstall, type Hexagram, type Reading } from './hexagram'
 import { install, installLines, type InstalledHexagramBase } from './domain/install'
-import { ganzhiIndexOfDate } from './domain/ganzhi'
+import {
+  beijingDateParts,
+  ganzhiIndexOfDate,
+  monthBranchOfDate,
+  parseIsoDate,
+  type Branch,
+} from './domain/ganzhi'
+import { analyzeReading, TOPIC_YONGSHEN, type Topic } from './domain/analyze'
 
 const POSITIONS = ['初', '二', '三', '四', '五', '上']
 
-// ─────────────────────────────────────────────────────────────
-// 装卦表：结果卡「动爻」行下方的紧凑六行表（自上爻到初爻）
-// 列：爻位 | 六亲·干支 | 六兽 | 世应 | 旬空
-// ─────────────────────────────────────────────────────────────
-// 分层口径（与 hexagram.ts Reading.installed 注释一致）：
-// - 起卦场景（有日期）：完整装卦（isFullInstall），五列全出——六兽与旬空随起卦日而起；
-//   调用方未随日起装时按今日日干支补装（起卦即当下；分享/历史回放亦以浏览当日为参照，
-//   原始起卦日未随记录存储）。若调用方日后传入真实 dateGanzhi，优先原样使用。
-// - 卦库浏览（无日期）：卦画层面装卦（installLines），六兽/旬空两列留空，仅出纳甲六亲世应。
-// - 世爻应爻以「世」「应」小字标记，动爻整行朱砂色（样式见 index.astro #resultInstall）。
+export const TOPICS = Object.keys(TOPIC_YONGSHEN) as Topic[]
+
+export function isTopic(value: string | null): value is Topic {
+  return value !== null && Object.prototype.hasOwnProperty.call(TOPIC_YONGSHEN, value)
+}
 
 const INSTALL_HEADS = ['爻位', '六亲·干支', '六兽', '世应', '旬空'] as const
 
-/** 起卦场景的日干支：起卦即当下，取今日日干支序（0 = 甲子） */
-function todayGanzhiIndex(): number {
-  const now = new Date()
-  return ganzhiIndexOfDate(now.getFullYear(), now.getMonth() + 1, now.getDate())
+let selectedTopic: Topic = '自占吉凶'
+let selectedMale = true
+
+export function getSelectedTopic(): Topic {
+  return selectedTopic
 }
 
-/**
- * 结果卡可用的装卦结果：
- * - 调用方已随日起装（含 xunkongBranches 判别）→ 原样使用，尊重真实起卦日；
- * - 否则按今日日干支补装六兽与旬空；
- * - 爻值异常（脏记录等）时退回已有装卦或卦画层装卦，保证结果卡不因脏数据崩溃。
- */
-function resolveInstalled(reading: Reading): InstalledHexagramBase {
-  if (reading.installed && isFullInstall(reading.installed)) return reading.installed
+export function getSelectedMale(): boolean {
+  return selectedMale
+}
+
+interface ActiveReadingContext {
+  reading: Reading
+  installed: InstalledHexagramBase
+  dateIso: string
+  monthBranch: Branch
+  source: string
+  syncUrl: boolean
+}
+
+let activeContext: ActiveReadingContext | null = null
+let currentShareQuery: { hex: string; date?: string; topic?: Topic; male?: boolean } | null = null
+
+export interface ShowReadingOptions {
+  source?: string
+  dateIso?: string
+  topic?: Topic
+  male?: boolean
+  syncUrl?: boolean
+}
+
+function resolveDateAndInstall(reading: Reading, dateIso?: string): {
+  dateIso: string
+  monthBranch: Branch
+  installed: InstalledHexagramBase
+} {
+  const parsed = dateIso ? parseIsoDate(dateIso) : null
+  const dateParts = parsed ?? beijingDateParts()
+  const monthBranch = monthBranchOfDate(dateParts.year, dateParts.month, dateParts.day)
+  const dayIndex = ganzhiIndexOfDate(dateParts.year, dateParts.month, dateParts.day)
+  if (reading.installed && isFullInstall(reading.installed) && !parsed) {
+    return { dateIso: dateParts.iso, monthBranch, installed: reading.installed }
+  }
   try {
-    return install(reading.values, todayGanzhiIndex())
+    return { dateIso: dateParts.iso, monthBranch, installed: install(reading.values, dayIndex) }
   } catch {
-    return reading.installed ?? installLines(reading.primary)
+    return {
+      dateIso: dateParts.iso,
+      monthBranch,
+      installed: reading.installed ?? installLines(reading.primary),
+    }
   }
 }
 
-/** 紧凑装卦表：自上爻到初爻六行；动爻整行朱砂，世应/旬空以小字标记 */
-function renderInstallTable(installed: InstalledHexagramBase, moving: readonly number[]): void {
+/** 紧凑装卦表：自上爻到初爻六行；动爻整行朱砂，世应/旬空与用神以小字标记 */
+function renderInstallTable(
+  installed: InstalledHexagramBase,
+  moving: readonly number[],
+  yongshenIndex: number | null = null,
+): void {
   const host = document.getElementById('resultInstall')
   if (!host) return
-  // fullYaos：随日起装的逐爻行（含六兽/旬空）；卦画层装卦为 null，对应两列留空
   const fullYaos = isFullInstall(installed) ? installed.yaos : null
   const table = document.createElement('table')
   const thead = document.createElement('thead')
@@ -61,6 +99,8 @@ function renderInstallTable(installed: InstalledHexagramBase, moving: readonly n
     const fullYao = fullYaos ? fullYaos[i] : null
     const tr = document.createElement('tr')
     if (moving.includes(i)) tr.className = 'inst-moving'
+    if (yongshenIndex === i) tr.classList.add('inst-yongshen')
+
     const cells = [
       POSITIONS[i],
       `${yao.liuqin} ${yao.ganzhi}`,
@@ -70,15 +110,23 @@ function renderInstallTable(installed: InstalledHexagramBase, moving: readonly n
     ]
     for (let c = 0; c < cells.length; c++) {
       const td = document.createElement('td')
-      td.textContent = cells[c]
-      if (c >= 3 && cells[c]) td.className = 'inst-mark' // 世应/旬空小字
+      if (c === 1 && yongshenIndex === i) {
+        const textSpan = document.createElement('span')
+        textSpan.textContent = cells[c]
+        const badge = document.createElement('span')
+        badge.className = 'inst-use'
+        badge.textContent = '用'
+        td.append(textSpan, badge)
+      } else {
+        td.textContent = cells[c]
+      }
+      if (c >= 3 && cells[c]) td.className = 'inst-mark'
       tr.appendChild(td)
     }
     tbody.appendChild(tr)
   }
   table.appendChild(tbody)
-  host.innerHTML = ''
-  host.appendChild(table)
+  host.replaceChildren(table)
 }
 
 export function yaoLabel(index: number, yang: boolean): string {
@@ -87,10 +135,10 @@ export function yaoLabel(index: number, yang: boolean): string {
   return (yang ? '九' : '六') + POSITIONS[index]
 }
 
-function renderGlyph(lines: number[], moving: number[] = []) {
+function renderGlyph(lines: number[], moving: number[] = []): void {
   const glyphEl = document.getElementById('resultGlyph')
   if (!glyphEl) return
-  glyphEl.innerHTML = ''
+  const rows: HTMLDivElement[] = []
   for (let i = 5; i >= 0; i--) {
     const row = document.createElement('div')
     row.className = 'glyph-row' + (moving.includes(i) ? ' moving' : '')
@@ -100,41 +148,102 @@ function renderGlyph(lines: number[], moving: number[] = []) {
       bar.className = 'glyph-bar'
       row.appendChild(bar)
     }
-    glyphEl.appendChild(row)
+    rows.push(row)
   }
+  glyphEl.replaceChildren(...rows)
 }
 
-function setText(id: string, text: string) {
+function setText(id: string, text: string): void {
   const el = document.getElementById(id)
   if (el) el.textContent = text
 }
 
-// ─────────────────────────────────────────────────────────────
-// 分享链接：?hex=六位爻值（每位 6-9，自下而上）
-// ─────────────────────────────────────────────────────────────
-// currentHexParam 记录结果卡当前展示卦的爻值串（复制链接用，随展示内容更新）；
-// 地址栏只在掷毕后写入（replaceState）、结果卡关闭时清掉，其他展示路径不动地址栏。
+function syncTopicControls(): void {
+  const select = document.getElementById('topicSelect') as HTMLSelectElement | null
+  if (select && select.value !== selectedTopic) select.value = selectedTopic
+  const genderBtn = document.getElementById('genderToggle') as HTMLButtonElement | null
+  if (genderBtn) {
+    genderBtn.hidden = selectedTopic !== '婚姻'
+    genderBtn.textContent = selectedMale ? '男占' : '女占'
+    genderBtn.setAttribute('aria-pressed', String(!selectedMale))
+  }
+}
 
-let currentHexParam: string | null = null
+function renderAnalysisSection(): void {
+  if (!activeContext) return
+  const { reading, installed, dateIso, monthBranch, syncUrl } = activeContext
+  syncTopicControls()
 
-/** 掷毕后把六位爻值写入地址栏（replaceState，不新增历史记录） */
-export function writeHexParam(values: readonly number[]): void {
+  if (!isFullInstall(installed)) {
+    setText('resultCalendar', '')
+    setText('resultAnalysisMeta', '')
+    setText('resultAnalysisSummary', '')
+    renderInstallTable(installed, reading.moving, null)
+    return
+  }
+
+  setText(
+    'resultCalendar',
+    `${dateIso} · 月建${monthBranch} · 日辰${installed.dayGanzhi} · 旬空${installed.xunkongBranches.join('')}`,
+  )
+
+  const analysis = analyzeReading(
+    { installed, moving: reading.moving },
+    { topic: selectedTopic, male: selectedMale, month: monthBranch, day: installed.dayGanzhi },
+  )
+
+  const yongshenIdx = analysis.yongshen ? analysis.yongshen.yaoIndex : null
+  renderInstallTable(installed, reading.moving, yongshenIdx)
+
+  if (analysis.yongshen && analysis.wangshui) {
+    setText(
+      'resultAnalysisMeta',
+      `用神 ${analysis.yongshen.liuqin}（${analysis.yongshen.label}）· ${analysis.yongshen.yaoName} ${analysis.yongshen.ganzhi}${analysis.yongshen.wuxing} · ${analysis.wangshui.level}`,
+    )
+  } else {
+    setText('resultAnalysisMeta', `用神 ${analysis.spec.primary.liuqin}（${analysis.spec.primary.label}）· 不上卦`)
+  }
+  setText('resultAnalysisSummary', analysis.summary)
+
+  currentShareQuery = {
+    hex: reading.values.join(''),
+    date: dateIso,
+    topic: selectedTopic,
+    male: selectedMale,
+  }
+  if (syncUrl) {
+    writeHexParam(reading.values, { dateIso, topic: selectedTopic, male: selectedMale })
+  }
+}
+
+export function writeHexParam(
+  values: readonly number[],
+  meta?: { dateIso?: string; topic?: Topic; male?: boolean },
+): void {
   const param = values.join('')
   const url = new URL(location.href)
-  if (url.searchParams.get('hex') === param) return
   url.searchParams.set('hex', param)
+  if (meta?.dateIso) url.searchParams.set('date', meta.dateIso)
+  else url.searchParams.delete('date')
+  if (meta?.topic && meta.topic !== '自占吉凶') url.searchParams.set('topic', meta.topic)
+  else url.searchParams.delete('topic')
+  if (meta?.topic === '婚姻') url.searchParams.set('male', meta.male === false ? '0' : '1')
+  else url.searchParams.delete('male')
   history.replaceState(null, '', url)
 }
 
-/** 结果卡关闭时同步清掉 ?hex（replaceState） */
 function clearHexParam(): void {
   const url = new URL(location.href)
-  if (!url.searchParams.has('hex')) return
-  url.searchParams.delete('hex')
-  history.replaceState(null, '', url)
+  let changed = false
+  for (const key of ['hex', 'date', 'topic', 'male']) {
+    if (url.searchParams.has(key)) {
+      url.searchParams.delete(key)
+      changed = true
+    }
+  }
+  if (changed) history.replaceState(null, '', url)
 }
 
-/** clipboard API 不可用 / 被拒时的降级：隐藏文本域 + execCommand */
 function legacyCopy(text: string): boolean {
   try {
     const ta = document.createElement('textarea')
@@ -144,7 +253,8 @@ function legacyCopy(text: string): boolean {
     ta.style.opacity = '0'
     document.body.appendChild(ta)
     ta.select()
-    const ok = document.execCommand('copy')
+    const docRecord = document as unknown as { execCommand?: (cmd: string) => boolean }
+    const ok = typeof docRecord.execCommand === 'function' ? docRecord.execCommand('copy') : false
     ta.remove()
     return ok
   } catch {
@@ -153,13 +263,18 @@ function legacyCopy(text: string): boolean {
 }
 
 async function copyShareLink(button: HTMLButtonElement): Promise<void> {
-  const param = currentHexParam
-  if (!param) return
-  // 干净分享串：只带 hex，主题交给对方自己的昼夜默认
+  if (!currentShareQuery) return
   const url = new URL(location.href)
   url.search = ''
   url.hash = ''
-  url.searchParams.set('hex', param)
+  url.searchParams.set('hex', currentShareQuery.hex)
+  if (currentShareQuery.date) url.searchParams.set('date', currentShareQuery.date)
+  if (currentShareQuery.topic && currentShareQuery.topic !== '自占吉凶') {
+    url.searchParams.set('topic', currentShareQuery.topic)
+    if (currentShareQuery.topic === '婚姻') {
+      url.searchParams.set('male', currentShareQuery.male === false ? '0' : '1')
+    }
+  }
   const link = url.toString()
   const restore = button.textContent
   const flash = (label: string) => {
@@ -176,21 +291,61 @@ async function copyShareLink(button: HTMLButtonElement): Promise<void> {
     if (legacyCopy(link)) {
       flash('已 复 制')
     } else {
-      // 降级提示：弹出链接供手动复制
       window.prompt('复制失败，请手动复制链接：', link)
     }
   }
 }
 
-/** 绑定结果卡里的「复 制 链 接」按钮（页面装配时调用一次） */
-export function initShareLink(): void {
+/** 绑定结果卡内的「问事」切换与「复制链接」按钮 */
+export function initReadingControls(): void {
+  const select = document.getElementById('topicSelect') as HTMLSelectElement | null
+  if (select && select.options.length === 0) {
+    for (const topic of TOPICS) {
+      const opt = document.createElement('option')
+      opt.value = topic
+      opt.textContent = topic
+      select.appendChild(opt)
+    }
+  }
+  select?.addEventListener('change', () => {
+    if (isTopic(select.value)) {
+      selectedTopic = select.value
+      syncTopicControls()
+      renderAnalysisSection()
+    }
+  })
+  document.getElementById('genderToggle')?.addEventListener('click', () => {
+    selectedMale = !selectedMale
+    syncTopicControls()
+    renderAnalysisSection()
+  })
   document.getElementById('copyLinkBtn')?.addEventListener('click', (event) => {
     void copyShareLink(event.currentTarget as HTMLButtonElement)
   })
+  syncTopicControls()
 }
 
-export function showReading(reading: Reading, source = '') {
-  currentHexParam = reading.values.join('')
+export function showReading(reading: Reading, options: ShowReadingOptions | string = {}): void {
+  const opts: ShowReadingOptions = typeof options === 'string' ? { source: options } : options
+  if (opts.topic && isTopic(opts.topic)) selectedTopic = opts.topic
+  if (typeof opts.male === 'boolean') selectedMale = opts.male
+
+  const { dateIso, monthBranch, installed } = resolveDateAndInstall(reading, opts.dateIso)
+  activeContext = {
+    reading,
+    installed,
+    dateIso,
+    monthBranch,
+    source: opts.source ?? '',
+    syncUrl: Boolean(opts.syncUrl),
+  }
+  currentShareQuery = {
+    hex: reading.values.join(''),
+    date: dateIso,
+    topic: selectedTopic,
+    male: selectedMale,
+  }
+
   const hex = reading.primaryHex
   setText('resultNumber', String(hex.number))
   setText('resultName', hex.name)
@@ -199,24 +354,35 @@ export function showReading(reading: Reading, source = '') {
   setText('resultJudgment', hex.judgment)
   setText('resultInterp', hex.interpretation)
   setText('resultImage', hex.image ?? '')
-  setText('resultHexes',
+  setText(
+    'resultHexes',
     `本卦 ${hex.name} · 互卦 ${reading.mutualHex.name}` +
-    (reading.changedHex ? ` · 变卦 ${reading.changedHex.name}` : ''),
+      (reading.changedHex ? ` · 变卦 ${reading.changedHex.name}` : ''),
   )
-  setText('resultMoving', reading.moving.length
-    ? `动爻：${reading.moving.map((i) => yaoLabel(i, reading.primary[i] === 1)).join('、')}`
-    : '静卦 · 无动爻',
+  setText(
+    'resultMoving',
+    reading.moving.length
+      ? `动爻：${reading.moving.map((i) => yaoLabel(i, reading.primary[i] === 1)).join('、')}`
+      : '静卦 · 无动爻',
   )
-  renderInstallTable(resolveInstalled(reading), reading.moving)
-  setText('resultSource', source)
+  setText('resultSource', opts.source ?? '')
   renderGlyph(reading.primary, reading.moving)
+
+  const calEl = document.getElementById('resultCalendar')
+  const analysisBox = document.getElementById('resultAnalysisBox')
+  if (calEl) calEl.hidden = false
+  if (analysisBox) analysisBox.hidden = false
+
+  renderAnalysisSection()
   document.body.classList.add('card-open')
   document.getElementById('result')?.classList.add('open')
 }
 
-export function showHexDetail(hex: Hexagram) {
-  // 卦库详情没有掷币爻值，按静卦编码（阳 7 / 阴 8）供复制链接
-  currentHexParam = hex.lines.map((line) => (line === 1 ? 7 : 8)).join('')
+export function showHexDetail(hex: Hexagram): void {
+  activeContext = null
+  const values = hex.lines.map((line) => (line === 1 ? 7 : 8))
+  currentShareQuery = { hex: values.join('') }
+
   setText('resultNumber', String(hex.number))
   setText('resultName', hex.name)
   setText('resultSeal', hex.name.slice(-1))
@@ -226,19 +392,26 @@ export function showHexDetail(hex: Hexagram) {
   setText('resultImage', hex.image ?? '')
   setText('resultHexes', `第 ${hex.number} 卦 · ${hex.name}`)
   setText('resultMoving', `吉凶：${hex.fortune}`)
-  // 卦库浏览无起卦日期：卦画层面装卦，六兽/旬空两列留空
-  renderInstallTable(installLines(hex.lines), [])
-  setText('resultSource', '卦库')
+  setText('resultCalendar', '')
+  setText('resultSource', '卦库浏览（无起卦日，仅列纳甲六亲世应）')
+
+  const calEl = document.getElementById('resultCalendar')
+  const analysisBox = document.getElementById('resultAnalysisBox')
+  if (calEl) calEl.hidden = true
+  if (analysisBox) analysisBox.hidden = true
+
+  renderInstallTable(installLines(hex.lines), [], null)
   renderGlyph(hex.lines)
   document.body.classList.add('card-open')
   document.getElementById('result')?.classList.add('open')
 }
 
-export function closeReading() {
+export function closeReading(): void {
   const card = document.getElementById('result')
   if (!card?.classList.contains('open')) return
   card.classList.remove('open')
   document.body.classList.remove('card-open')
-  currentHexParam = null
+  activeContext = null
+  currentShareQuery = null
   clearHexParam()
 }

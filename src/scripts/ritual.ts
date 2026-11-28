@@ -1,22 +1,45 @@
-// 起卦流程：掷币状态机 + 卦纸（SVG）渲染
+// 起卦流程：自动掷币 / 手动录入状态机 + 卦纸（SVG）渲染
 // 独立于渲染后端：无 Canvas 也能完整走通（body.no-canvas 降级路径）。
 
-import { read, isYang, isMoving, type Yao } from '../lib/hexagram'
-import { showReading, closeReading, writeHexParam } from '../lib/reading-view'
+import { read, isYang, isMoving, tossCoins, type Yao } from '../lib/hexagram'
+import { beijingDateParts, ganzhiIndexOfDate, parseIsoDate } from '../lib/domain/ganzhi'
+import {
+  showReading,
+  closeReading,
+  writeHexParam,
+  getSelectedTopic,
+  getSelectedMale,
+  isTopic,
+} from '../lib/reading-view'
 import { ambient } from '../lib/ambient'
 import { music } from '../lib/music'
 
 const TOSS_MS = 850
 const ORDINAL = ['一', '二', '三', '四', '五', '六']
 
-const ritualState = { active: false, index: 0, values: [] as Yao[], busy: false }
+const COIN_LABELS: Record<Yao, string> = {
+  6: '三字 · 老阴（动）',
+  7: '一背两字 · 少阳',
+  8: '两背一字 · 少阴',
+  9: '三背 · 老阳（动）',
+}
+
+type RitualMode = 'auto' | 'manual'
+
+const ritualState = {
+  mode: 'auto' as RitualMode,
+  active: false,
+  index: 0,
+  values: [] as Yao[],
+  busy: false,
+}
 
 const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms))
 
-/** value(6-9) → 三枚铜钱阴阳面（true=背=阳），只决定谁显示为字面 */
+/** value(6-9) → 三枚铜钱阴阳面（true=背=阳） */
 function facesForValue(value: number): boolean[] {
-  const heads = value - 6
-  const faces = [heads >= 1, heads >= 2, heads >= 3]
+  const backs = value - 6
+  const faces = [backs >= 1, backs >= 2, backs >= 3]
   for (let i = faces.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1))
     ;[faces[i], faces[j]] = [faces[j], faces[i]]
@@ -27,7 +50,7 @@ function facesForValue(value: number): boolean[] {
 function buildBoard(): SVGGElement[] {
   const root = document.getElementById('boardRows') as SVGGElement | null
   if (!root) return []
-  root.innerHTML = ''
+  root.replaceChildren()
   const rows: SVGGElement[] = []
   for (let j = 0; j < 6; j++) {
     const g = document.createElementNS('http://www.w3.org/2000/svg', 'g')
@@ -45,7 +68,7 @@ function revealLine(index: number, yang: boolean, moving: boolean): void {
   const row = boardRows[5 - index]
   if (!row) return
   document.getElementById('board')?.classList.add('writing')
-  row.innerHTML = ''
+  row.replaceChildren()
   const bar = (x: number, width: number) => {
     const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
     rect.setAttribute('x', String(x))
@@ -68,22 +91,62 @@ function revealLine(index: number, yang: boolean, moving: boolean): void {
   })
 }
 
+function clearLine(index: number): void {
+  const row = boardRows[5 - index]
+  if (row) row.replaceChildren()
+  if (index === 0) document.getElementById('board')?.classList.remove('writing')
+}
+
+function setCoinCaption(text: string): void {
+  const el = document.getElementById('coinCaption')
+  if (el) el.textContent = text
+}
+
 function updateRitualUI(): void {
-  const ritualBtn = document.getElementById('ritualBtn')
+  const ritualBtn = document.getElementById('ritualBtn') as HTMLButtonElement | null
   const progressEl = document.getElementById('ritualProgress')
+  const modeAutoBtn = document.getElementById('modeAutoBtn')
+  const modeManualBtn = document.getElementById('modeManualBtn')
+  const manualControls = document.getElementById('manualControls')
+  const manualPrompt = document.getElementById('manualPrompt')
+  const manualUndoBtn = document.getElementById('manualUndoBtn') as HTMLButtonElement | null
+
+  const isManual = ritualState.mode === 'manual'
+  modeAutoBtn?.classList.toggle('is-active', !isManual)
+  modeManualBtn?.classList.toggle('is-active', isManual)
+  modeAutoBtn?.setAttribute('aria-pressed', String(!isManual))
+  modeManualBtn?.setAttribute('aria-pressed', String(isManual))
+
   if (ritualBtn) {
+    ritualBtn.hidden = isManual
+    ritualBtn.disabled = ritualState.busy
     if (!ritualState.active) ritualBtn.textContent = '抽 取 一 卦'
     else if (ritualState.index >= 6) ritualBtn.textContent = '再 占 一 卦'
     else ritualBtn.textContent = `第 ${ORDINAL[ritualState.index]} 爻 · 掷 币`
   }
+
+  if (manualControls) {
+    manualControls.hidden = !isManual
+  }
+  if (manualPrompt) {
+    manualPrompt.textContent =
+      ritualState.index < 6
+        ? `第 ${ORDINAL[ritualState.index]} 爻 · 录入三枚铜钱结果`
+        : '六爻已满 · 可重录或查看结果'
+  }
+  if (manualUndoBtn) {
+    manualUndoBtn.disabled = ritualState.index === 0 || ritualState.busy
+  }
+
   if (progressEl) {
-    progressEl.textContent = ritualState.active
-      ? Array.from({ length: 6 }, (_, i) => (i < ritualState.index ? '●' : '○')).join(' ')
-      : ''
+    progressEl.textContent =
+      ritualState.active || ritualState.index > 0
+        ? Array.from({ length: 6 }, (_, i) => (i < ritualState.index ? '●' : '○')).join(' ')
+        : ''
   }
 }
 
-function beginRitual(): void {
+function beginRitual(resetCaption = true): void {
   boardRows = buildBoard()
   document.getElementById('board')?.classList.remove('writing')
   closeReading()
@@ -92,40 +155,106 @@ function beginRitual(): void {
   ritualState.index = 0
   ritualState.values = []
   ritualState.busy = false
+  if (resetCaption) setCoinCaption('')
   ambient.enable()
   ambient.bell('start')
-  // 「音乐」开关在开位（含刷新后回来）时，在用户手势内补启播放；静音时是 no-op
   music.start()
+  updateRitualUI()
+}
+
+function setMode(mode: RitualMode): void {
+  if (ritualState.mode === mode || ritualState.busy) return
+  ritualState.mode = mode
+  if (!ritualState.active || ritualState.index >= 6) {
+    boardRows = buildBoard()
+    document.getElementById('board')?.classList.remove('writing')
+    closeReading()
+    window.dispatchEvent(new CustomEvent('sy:reset'))
+    ritualState.active = mode === 'manual'
+    ritualState.index = 0
+    ritualState.values = []
+    setCoinCaption('')
+  }
   updateRitualUI()
 }
 
 async function tossOne(forced?: boolean[]): Promise<void> {
   if (!ritualState.active || ritualState.busy) return
   ritualState.busy = true
-  const faces = forced ?? [Math.random() < 0.5, Math.random() < 0.5, Math.random() < 0.5]
+  updateRitualUI()
+  const faces = forced ?? tossCoins()
   window.dispatchEvent(new CustomEvent('sy:toss', { detail: faces }))
   await sleep(TOSS_MS)
   const value = (6 + faces.filter(Boolean).length) as Yao
   ritualState.values.push(value)
-  revealLine(ritualState.index, value === 7 || value === 9, value === 6 || value === 9)
+  setCoinCaption(`第${ORDINAL[ritualState.index]}爻：${COIN_LABELS[value]}`)
+  revealLine(ritualState.index, isYang(value), isMoving(value))
   ritualState.index++
   updateRitualUI()
   if (ritualState.index >= 6) finishRitual()
   else {
     await sleep(240)
     ritualState.busy = false
+    updateRitualUI()
   }
 }
 
+function submitManualValue(value: Yao): void {
+  if (ritualState.busy) return
+  if (!ritualState.active || ritualState.index >= 6) {
+    beginRitual(false)
+  }
+  const faces = facesForValue(value)
+  window.dispatchEvent(new CustomEvent('sy:toss', { detail: faces }))
+  ritualState.values.push(value)
+  setCoinCaption(`第${ORDINAL[ritualState.index]}爻：${COIN_LABELS[value]}`)
+  revealLine(ritualState.index, isYang(value), isMoving(value))
+  ritualState.index++
+  updateRitualUI()
+  if (ritualState.index >= 6) finishRitual()
+}
+
+function undoManualLine(): void {
+  if (ritualState.busy || ritualState.index <= 0) return
+  if (ritualState.index >= 6) closeReading()
+  ritualState.active = true
+  ritualState.index--
+  ritualState.values.pop()
+  clearLine(ritualState.index)
+  if (ritualState.index > 0) {
+    const prev = ritualState.values[ritualState.index - 1]
+    setCoinCaption(`第${ORDINAL[ritualState.index - 1]}爻：${COIN_LABELS[prev]}`)
+  } else {
+    setCoinCaption('')
+  }
+  updateRitualUI()
+}
+
 function finishRitual(): void {
-  const reading = read(ritualState.values)
-  showReading(reading)
-  writeHexParam(reading.values) // 掷毕：六位爻值写入地址栏（replaceState，可复制分享）
+  const now = Date.now()
+  const dateParts = beijingDateParts(now)
+  const dayIndex = ganzhiIndexOfDate(dateParts.year, dateParts.month, dateParts.day)
+  const topic = getSelectedTopic()
+  const male = getSelectedMale()
+  const reading = read(ritualState.values, dayIndex)
+
+  showReading(reading, {
+    source: '',
+    dateIso: dateParts.iso,
+    topic,
+    male,
+    syncUrl: true,
+  })
+  writeHexParam(reading.values, { dateIso: dateParts.iso, topic, male })
   ambient.bell('end')
   ritualState.active = false
   ritualState.busy = false
   updateRitualUI()
-  window.dispatchEvent(new CustomEvent('ritual:complete', { detail: { values: [...ritualState.values] } }))
+  window.dispatchEvent(
+    new CustomEvent('ritual:complete', {
+      detail: { t: now, values: [...ritualState.values], topic, male },
+    }),
+  )
 }
 
 /** ?hex=六位爻值 → Yao[]（自下而上）；每位须为 6-9，否则返回 null */
@@ -134,15 +263,25 @@ function parseHexParam(raw: string | null): Yao[] | null {
   return Array.from(raw, (ch) => Number(ch) as Yao)
 }
 
-/** 分享链接落地：六爻一次性亮出（跳过逐次掷币动画），直接开卡。
- *  只做展示——不派发 ritual:complete，因此不写入占卜记录；地址栏保持原样。 */
-function showSharedReading(values: Yao[]): void {
+/** 分享链接落地：六爻一次性亮出（跳过逐次掷币动画），直接开卡。不写记录、不动地址栏。 */
+function showSharedReading(
+  values: Yao[],
+  params: { dateIso?: string; topic?: string | null; maleParam?: string | null },
+): void {
   ritualState.active = false
   ritualState.busy = false
   ritualState.index = 6
   ritualState.values = [...values]
+  const parsedDate = parseIsoDate(params.dateIso ?? null) ?? beijingDateParts()
+  const dayIndex = ganzhiIndexOfDate(parsedDate.year, parsedDate.month, parsedDate.day)
   for (let i = 0; i < 6; i++) revealLine(i, isYang(values[i]), isMoving(values[i]))
-  showReading(read(values), '分享链接')
+  showReading(read(values, dayIndex), {
+    source: '来源：分享链接',
+    dateIso: parsedDate.iso,
+    topic: isTopic(params.topic ?? null) ? (params.topic as ReturnType<typeof getSelectedTopic>) : undefined,
+    male: params.maleParam === '0' ? false : params.maleParam === '1' ? true : undefined,
+    syncUrl: false,
+  })
 }
 
 export function bootRitual(): void {
@@ -153,26 +292,37 @@ export function bootRitual(): void {
     if (!ritualState.active) beginRitual()
     void tossOne()
   })
+  document.getElementById('modeAutoBtn')?.addEventListener('click', () => setMode('auto'))
+  document.getElementById('modeManualBtn')?.addEventListener('click', () => setMode('manual'))
+  document.querySelectorAll<HTMLButtonElement>('#manualControls [data-yao]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const val = Number(btn.dataset.yao)
+      if (val >= 6 && val <= 9) submitManualValue(val as Yao)
+    })
+  })
+  document.getElementById('manualUndoBtn')?.addEventListener('click', () => undoManualLine())
   document.getElementById('againBtn')?.addEventListener('click', () => beginRitual())
-  // 海报 CTA：海报之后只作为无 Canvas 降级入口
   document.getElementById('begin')?.addEventListener('click', () => beginRitual())
 
-  // 交互入口就绪：海报退场，卦纸与按钮可用
   document.body.classList.add('ready')
   updateRitualUI()
 
-  // 分享链接：?hex=六位爻值 → 跳过逐次动画直接亮卦开卡（优先于 QA 自动掷币）
-  const sharedValues = parseHexParam(new URLSearchParams(location.search).get('hex'))
+  const search = new URLSearchParams(location.search)
+  const sharedValues = parseHexParam(search.get('hex'))
   if (sharedValues) {
-    showSharedReading(sharedValues)
+    showSharedReading(sharedValues, {
+      dateIso: search.get('date') ?? undefined,
+      topic: search.get('topic'),
+      maleParam: search.get('male'),
+    })
     return
   }
 
-  // QA：?ritual=1 自动掷满六爻；?values=7,8,... 固定结果
-  if (new URLSearchParams(location.search).get('ritual') === '1') {
+  // QA 参数：?ritual=1 自动掷满六爻；?values=7,8,... 固定结果
+  if (search.get('ritual') === '1') {
     window.setTimeout(async () => {
       beginRitual()
-      const forcedRaw = new URLSearchParams(location.search).get('values')
+      const forcedRaw = search.get('values')
       const forcedValues = forcedRaw
         ? forcedRaw
             .split(',')

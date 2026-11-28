@@ -1,6 +1,6 @@
 {
-  "name": "six-yao-v2",
-  "version": "2.0.0-alpha.1",
+  "name": "six-yao",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,8 @@
     "preview": "astro preview",
     "check": "astro check",
     "verify": "node scripts/verify-hexagrams.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "verify:e2e": "python tests/e2e.py"
   },
   "dependencies": {
     "@fontsource/cormorant-garamond": "^5.3.0",

@@ -49,8 +49,8 @@ describe('用神映射：问事类别 → 用神六亲（analyze.ts）', () => {
     expect(spec.helpers[0].liuqin).toBe('官鬼')
   })
 
-  it('疾病→官鬼为病症、子孙为医药（增删卜易第114章；任务书示例「父母(医药)」与主流不合，注释存疑）', () => {
-    // 第114章原文：「诸书无不以官鬼为病，应为医人，子孙为药」——医药之神通行取子孙；
+  it('疾病→官鬼为病症、子孙为医药（增删卜易第114章主流口径）', () => {
+    // 第114章原文：「诸书无不以官鬼为病，应为医人，子孙为药」，医药之神通行取子孙；
     // 父母爻在占病中的角色是「占尊长之病以父母爻为用神」（看病人），故取主流口径
     const spec = yongshenOf('疾病')
     expect(spec.primary).toMatchObject({ liuqin: '官鬼', label: '病症鬼祟' })
@@ -66,8 +66,7 @@ describe('用神映射：问事类别 → 用神六亲（analyze.ts）', () => {
   })
 
   it('出行→世爻为用神、父母（行李舟车）为辅（增删卜易·出行章「世为出行之人」）', () => {
-    // 出行章（quanxue.cn 第101章）：「世爻旺相宜行」；父母爻克伤则车船有损、行李有失。
-    // 任务书示例「出行/父母(行李)」即此句，主用神按原文取世爻
+    // 出行章（quanxue.cn 第101章）：「世爻旺相宜行」；父母爻克伤则车船有损、行李有失，主用神按原文取世爻
     const spec = yongshenOf('出行')
     expect(spec.primary).toMatchObject({ liuqin: '世爻', label: '出行之人' })
     expect(spec.helpers[0]).toMatchObject({ liuqin: '父母', label: '行李舟车' })

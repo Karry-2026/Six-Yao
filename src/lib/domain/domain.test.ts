@@ -18,9 +18,12 @@ import hexagrams from '../../data/hexagrams.json'
 import { lookup } from '../hexagram.ts'
 import {
   GANZHI60,
+  beijingDateParts,
   ganzhiIndexOfDate,
   ganzhiIndex,
   isBranchXunkong,
+  monthBranchOfDate,
+  parseIsoDate,
   xunOf,
   xunkongOf,
 } from './ganzhi.ts'
@@ -77,6 +80,25 @@ describe('干支历：日干支锚点（ganzhi.ts）', () => {
     expect(GANZHI60).toHaveLength(60)
     expect(ganzhiIndex('庚午')).toBe(6)
     expect(() => ganzhiIndex('甲丑')).toThrow() // 干支阴阳不匹配
+  })
+
+  it('十二节气月建地支锚点（立春起寅，每节交界准确切换）', () => {
+    expect(monthBranchOfDate(2026, 1, 20)).toBe('丑') // 小寒后大寒
+    expect(monthBranchOfDate(2026, 2, 3)).toBe('丑') // 立春前一日
+    expect(monthBranchOfDate(2026, 2, 5)).toBe('寅') // 立春后
+    expect(monthBranchOfDate(2026, 3, 6)).toBe('卯') // 惊蛰后
+    expect(monthBranchOfDate(2026, 6, 21)).toBe('午') // 夏至
+    expect(monthBranchOfDate(2026, 11, 8)).toBe('亥') // 立冬后
+    expect(monthBranchOfDate(2026, 11, 29)).toBe('亥') // 亥月
+    expect(monthBranchOfDate(2026, 12, 8)).toBe('子') // 大雪后
+  })
+
+  it('北京时间日期解析与非法公历日期校验', () => {
+    const bj = beijingDateParts(Date.UTC(2026, 10, 8, 17, 30)) // UTC 11-08 17:30 = 北京 11-09 01:30
+    expect(bj).toEqual({ year: 2026, month: 11, day: 9, iso: '2026-11-09' })
+    expect(parseIsoDate('2026-11-09')).toEqual({ year: 2026, month: 11, day: 9, iso: '2026-11-09' })
+    expect(parseIsoDate('2026-02-30')).toBeNull()
+    expect(parseIsoDate('bad')).toBeNull()
   })
 })
 

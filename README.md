@@ -1,75 +1,54 @@
-# 六爻 · 易经六十四卦
+# 六爻 · 易经六十四卦（v3.0.0）
 
-一个 2D 水墨风格的在线起卦工具：铺开卦纸，掷六次铜钱，逐爻成卦、装卦解读。
+一个 2D 水墨风格的在线六爻起卦与京房纳甲装卦工具：在案台掷六次仿古铜钱（或手工录入铜钱结果），完成本卦、互卦、变卦推演与问事用神旺衰简断。
 
 **在线体验：<https://karry-2026.github.io/Six-Yao/>**
 
-> **🚧 v3 推进中**：2D 水墨已上线，真六爻装卦（纳甲/世应/六亲/六兽/旬空/用神旺衰简断）已实装，五声音律背景音乐已加入。方向与进展见 [开发计划](docs/ROADMAP.md) 与 [决策记录](docs/adr/)。线上站点随 main 自动部署。
+![六爻结果界面与水墨场景](docs/preview.png)
 
-![庭院与起卦](docs/preview.png)
+## 项目演进流程（v1 到 v3.0.0）
 
-## 功能
+本仓库保留了完整的项目规划、架构转向、代码审计与复测证据链：
 
-- **2D 水墨场景**：Canvas2D 程序化水墨——宣纸、远山、木案、香炉、落款朱印，无外部素材
-- **四种氛围**：晴昼 / 烟雨 / 暮夜 / 雪夜，按北京时间自动切换，`?theme=` 可指定
-- **起卦流程**：三枚铜钱落案 → 六爻逐一落在卦纸上 → 本卦、互卦、变卦推演
-- **结果解读**：卦名、卦辞、白话解读、动爻标注（初九…上六）
-- **真六爻装卦解读**：纳甲、世应、六亲、六兽、旬空与用神旺衰简断（[ADR-0002](docs/adr/0002-full-najia-domain.md)），结果卡分层呈现卦象图 → 装卦表 → 断语 → 卦爻辞 → 白话
-- **环境音**：WebAudio 合成的风声与钟磬，默认静音，可随时开关
-- **五声音律背景音乐**：WebAudio 合成的五声音阶拨弦，律制支持三分损益/十二平均律，默认静音，右上角可开关
-- **降级**：无 Canvas 的设备回退纯 DOM 模式，起卦功能完整
+| 阶段 | 核心工作 | 关键产出 |
+| :--- | :--- | :--- |
+| 1. 立项与原型 (`v1.0.0`) | 用单文件 HTML 验证掷币起卦与 64 卦查表闭环 | 81 KB 单文件原型（tag `v1.0.0`） |
+| 2. 路线试错与止损 (`v2.0.0` 至 `v2.5.0`) | 尝试 Three.js 程序化 3D 庭院，实测暴露日景灰盒、1,500 行单文件膨胀与 6.1 MB 构建体积问题 | [ADR-0001](docs/adr/0001-replace-3d-with-2d-ink.md) 决定放弃 3D 转向 2D 水墨 |
+| 3. 领域重建 (`v3` 转向) | 拆分零 DOM 依赖的京房纳甲、世应、六亲、六兽、旬空、节气月建与用神简断模块 | [ADR-0002](docs/adr/0002-full-najia-domain.md) · `src/lib/domain/` |
+| 4. 审计修复与双轮验收 (`v3.0.0`) | 接入问事分析引擎、替换为 CSPRNG 随机源、补齐手动录入与跨日防漂移，完成桌面/手机两轮实机截图修正与 E2E 门禁 | [DEVLOG](docs/DEVLOG.md) · [RETRO](docs/RETRO.md) · [实机截图](docs/screenshots/) |
 
-## 技术栈
+## 核心功能
 
-| 层 | 选择 |
-|---|---|
-| 站点框架 | Astro 5（静态生成） |
-| 渲染 | Canvas2D + SVG，程序化水墨（[ADR-0001](docs/adr/0001-replace-3d-with-2d-ink.md)） |
-| 语言 | TypeScript |
-| 部署 | GitHub Actions → GitHub Pages |
-| 素材 | 无外部素材，全部程序化生成 |
+- **两种起卦方式**：自动掷币采用 `crypto.getRandomValues` 按 1:3:3:1 古典概率生成；手动录入支持逐爻选择 6、7、8、9 与撤销上一爻。
+- **2D 水墨场景与 2.5D 铜钱物理**：Canvas2D 程序化绘制宣纸纹理、四层远山、木案、香炉、朱砂印章，铜钱落案具备重力回弹、翻转厚度边、动态台面投影与「乾隆通宝」正反纹样。
+- **四时氛围切换**：晴昼、烟雨、暮夜、雪夜四套主题按北京时间自动匹配，也可在右上角手动即时切换。
+- **真六爻装卦与用神简断**：完整计算八宫、纳甲干支、世应、六亲、六兽、旬空与节气月建；结果卡支持切换 10 类问事（含婚姻男女占）并即时刷新用神与旺衰断语。
+- **记录、卦库与分享**：本地历史记录按原起卦时间重算干支月建，避免跨日漂移；支持 `?hex=`、`&date=`、`&topic=` 分享链接还原与 64 卦首页抽屉检索。
+- **声音与无障碍降级**：WebAudio 实时合成五声音律拨弦（三分损益/十二平均律）与起卦钟磬，默认静音；无 Canvas 设备退回纯 DOM 卦纸并支持键盘操作。
 
-## 本地开发
+## 本地运行与自动化验收
 
 ```bash
 npm install
-npm run dev      # http://localhost:4321/Six-Yao/
-npm run build    # 产物在 dist/
-npm run preview  # 以 /Six-Yao 前缀预览构建产物
-npm run verify   # 64 卦数据、掷币规则、互卦/变卦推演校验
+npm run dev         # 启动本地开发服务（http://localhost:4321/Six-Yao/）
+npm run verify      # 独立文献交叉校验：64 卦推演与八宫纳甲装卦全表
+npm test            # Vitest 全量单测（含黄金卦例、节气月建、10 万次卡方检验、音频合成）
+npm run check       # Astro 与 TypeScript 静态类型检查
+npm run build       # 构建静态产物到 dist/
+npm run verify:e2e  # Playwright 端到端验收（桌面 1440x900 + 手机 390x844）
 ```
 
-## 目录
+## 文档导航
 
-```
-src/
-├── pages/index.astro     # 海报、界面、卦纸、结果卡
-├── scripts/scene.ts      # 2D 水墨氛围（炉烟、粒子、铜钱）
-├── scripts/ritual.ts     # 起卦流程与卦纸渲染
-├── scripts/ink/          # 四时主题与水墨笔触
-├── lib/hexagram.ts       # 掷币与卦象推演
-├── lib/ambient.ts        # WebAudio 环境音
-├── data/hexagrams.json   # 六十四卦数据
-docs/                     # PRD、架构、路线图、决策记录与素材清单
-scripts/verify-hexagrams.mjs
-.github/workflows/        # ci.yml 门禁 + deploy.yml 部署
-```
+| 文档 | 内容说明 |
+| :--- | :--- |
+| [产品需求文档 (PRD)](docs/PRD.md) | v3.0.0 背景、功能清单、概率与历法口径、非目标及验收标准 |
+| [技术架构](docs/ARCHITECTURE.md) | 目录结构、数据流图、领域纯函数边界与安全/降级设计 |
+| [开发日志 (DEVLOG)](docs/DEVLOG.md) | v1 到 v3.0.0 完整开发轨迹、7 项审计修复与两轮视觉复测对比 |
+| [项目复盘 (RETRO)](docs/RETRO.md) | 工程有效做法、弯路总结与当前版本已知局限 |
+| [决策记录 (ADR)](docs/adr/) | [ADR-0001 放弃 3D 改 2D 水墨](docs/adr/0001-replace-3d-with-2d-ink.md) · [ADR-0002 真六爻装卦体系](docs/adr/0002-full-najia-domain.md) |
+| [版本变更 (CHANGELOG)](CHANGELOG.md) | `v1.0.0` 至 `v3.0.0` 完整变更记录 |
 
-## 文档
+## 许可与声明
 
-- [开发计划（v3）](docs/ROADMAP.md)
-- [决策记录 ADR](docs/adr/)（2D 转向、装卦体系）
-- [产品需求](docs/PRD.md)
-- [技术方案](docs/ARCHITECTURE.md)
-- [实现说明](docs/IMPLEMENTATION.md)
-- [素材清单与许可](docs/ASSETS.md)
-- [托管容量预算](docs/HOSTING.md)
-- v2 存档：[视觉与交互规范](docs/archive/ART-DIRECTION.md) · [视觉与 3D 设计](docs/archive/DESIGN.md)
-
-## 许可
-
-代码以 [MIT](LICENSE) 发布；外部素材均为 CC0，来源记录在 `docs/ASSETS.md`。
-
-## 免责声明
-
-本工具依据中国传统《周易》六爻占法编写，仅供文化研究与娱乐参考。卦象解读基于传统易学理论，不构成任何专业建议。
+代码以 [MIT](LICENSE) 协议发布，无外部图片与音频素材。本工具依据传统《周易》六爻占法编写，仅作文化演示与研究参考。

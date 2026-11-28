@@ -10,10 +10,12 @@
 
 ```bash
 npm install
-npm run dev      # 本地开发（http://localhost:4321/Six-Yao/）
-npm run verify   # 64 卦数据与推演规则校验
-npm run check    # astro 类型检查
-npm run build    # 构建产物在 dist/
+npm run dev         # 本地开发（http://localhost:4321/Six-Yao/）
+npm run verify      # 64 卦数据与推演规则校验
+npm test            # Vitest 全量单元测试
+npm run check       # astro 类型检查
+npm run build       # 构建产物在 dist/
+npm run verify:e2e  # Playwright 端到端验收
 ```
 
 ## 工作流约定
@@ -29,7 +31,7 @@ npm run build    # 构建产物在 dist/
 
 ## 质量门禁
 
-CI 会在 PR 与 main 上运行 `verify` + `check` + `build`，任何一项不过就不能合并。
+CI 会在 PR 与 main 上运行 `verify`、`test`、`check`、`build` 与 `verify:e2e`，全部通过才可合并。
 
 - 改动 `src/data/hexagrams.json` 必须保证 `npm run verify` 通过；
 - 领域逻辑（起卦、装卦、推演）保持纯函数、零 DOM 依赖，配单测；

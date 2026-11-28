@@ -55,10 +55,26 @@ export function lookup(lines: number[]): Hexagram {
   return hit
 }
 
+/** 使用 CSPRNG 返回 [0, 1) 均匀随机数；缺失 crypto 时回退 Math.random */
+export function cryptoRng(): number {
+  const cryptoObj = globalThis.crypto
+  if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
+    const buf = new Uint32Array(1)
+    cryptoObj.getRandomValues(buf)
+    return buf[0] / 4294967296
+  }
+  return Math.random()
+}
+
+/** 一次掷三枚铜钱：返回各枚阴阳面（true=背=阳，false=字=阴） */
+export function tossCoins(rng: () => number = cryptoRng): [boolean, boolean, boolean] {
+  return [rng() < 0.5, rng() < 0.5, rng() < 0.5]
+}
+
 /** 三枚铜钱：6 老阴 / 7 少阳 / 8 少阴 / 9 老阳，概率 1:3:3:1 */
-export function tossLine(rng: () => number = Math.random): Yao {
+export function tossLine(rng: () => number = cryptoRng): Yao {
   let heads = 0
-  for (let i = 0; i < 3; i++) if (rng() < 0.5) heads++
+  for (const back of tossCoins(rng)) if (back) heads++
   return (6 + heads) as Yao
 }
 

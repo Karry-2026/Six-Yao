@@ -153,3 +153,83 @@ export function ganzhiWuxing(ganzhi: string): Wuxing {
   if (ganzhi.length !== 2) throw new Error(`非法干支: ${ganzhi}`)
   return BRANCH_WUXING[ganzhi[1] as Branch]
 }
+
+/** 获取指定时间戳（默认当前时刻）对应的北京时间年月日 */
+export function beijingDateParts(timestampMs: number = Date.now()): {
+  year: number
+  month: number
+  day: number
+  iso: string
+} {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Shanghai',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date(timestampMs))
+    const year = Number(parts.find((p) => p.type === 'year')?.value)
+    const month = Number(parts.find((p) => p.type === 'month')?.value)
+    const day = Number(parts.find((p) => p.type === 'day')?.value)
+    if (Number.isFinite(year) && Number.isFinite(month) && Number.isFinite(day)) {
+      const iso = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+      return { year, month, day, iso }
+    }
+  } catch {
+    /* 运行环境缺少 Asia/Shanghai 时区数据时按 UTC+8 推算 */
+  }
+  const d = new Date(timestampMs + 8 * 3600 * 1000)
+  const year = d.getUTCFullYear()
+  const month = d.getUTCMonth() + 1
+  const day = d.getUTCDate()
+  const iso = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+  return { year, month, day, iso }
+}
+
+/** 校验并解析 YYYY-MM-DD 日期字符串 */
+export function parseIsoDate(raw: string | null): {
+  year: number
+  month: number
+  day: number
+  iso: string
+} | null {
+  if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null
+  const [y, m, d] = raw.split('-').map(Number)
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null
+  const check = new Date(Date.UTC(y, m - 1, d))
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() + 1 !== m || check.getUTCDate() !== d) return null
+  return { year: y, month: m, day: d, iso: raw }
+}
+
+/**
+ * 太阳视黄经（度，0..360）。
+ * 采用 Meeus《Astronomical Algorithms》第 25 章低精度公式（精度约 0.01°），
+ * 用于判定十二节气交节后的六爻月建地支。
+ */
+export function solarLongitudeDeg(year: number, month: number, day: number, utcHour = 4): number {
+  const jdn = gregorianToJdn(year, month, day)
+  const jd = jdn - 0.5 + utcHour / 24
+  const t = (jd - 2451545.0) / 36525
+  const l0 = 280.46646 + 36000.76983 * t + 0.0003032 * t * t
+  const m = 357.52911 + 35999.05029 * t - 0.0001537 * t * t
+  const rad = Math.PI / 180
+  const mRad = m * rad
+  const c =
+    (1.914602 - 0.004817 * t - 0.000014 * t * t) * Math.sin(mRad) +
+    (0.019993 - 0.000101 * t) * Math.sin(2 * mRad) +
+    0.000289 * Math.sin(3 * mRad)
+  const trueLon = l0 + c
+  const omega = 125.04 - 1934.136 * t
+  const appLon = trueLon - 0.00569 - 0.00478 * Math.sin(omega * rad)
+  return ((appLon % 360) + 360) % 360
+}
+
+/**
+ * 按太阳视黄经计算公历日期（北京时间正午）对应的月建地支：
+ * 立春 315° 起寅月，每 30° 进一位。
+ */
+export function monthBranchOfDate(year: number, month: number, day: number): Branch {
+  const lon = solarLongitudeDeg(year, month, day, 4)
+  const step = Math.floor(((lon + 45) % 360) / 30)
+  return BRANCHES[(step + 2) % 12]
+}

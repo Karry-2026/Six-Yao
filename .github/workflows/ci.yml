@@ -21,7 +21,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - run: npm ci
       - run: npm run verify
+      - run: npm test
       - run: npm run check
       - run: npm run build
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - run: npm run verify:e2e
